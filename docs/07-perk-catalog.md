@@ -1,6 +1,6 @@
-# 福利清单（67 条）
+# 福利清单（120 条）
 
-这份清单是站点当前收录的全部福利，共 **67 条**：初始 11 条，本轮新增 56 条。每条都指向提供方的官方页面，并在种子数据里保存了可用于复核的原文引文（`data/seed.ts`、`data/seed-extra.ts`）。
+这份清单是站点当前收录的全部福利，共 **120 条**：初始 11 条，第二批新增 56 条，第三批新增 53 条。每条都指向提供方的官方页面，并在种子数据里保存了可用于复核的原文引文（`data/seed.ts`、`data/seed-extra.ts`、`data/seed-extra2.ts`）。
 
 > 核验时间：2026-12-10。核验方式：抓取官方页面，用与站点相同的正文提取逻辑检查引文是否出现在页面正文中；能抓到正文的条目全部通过。额度、资格和活动日期会变化，领取前请以官方页面为准。
 
@@ -8,10 +8,10 @@
 
 | 类型 | 数量 | 说明 |
 |---|---:|---|
-| 免费档 `free_tier` | 39 | 云、数据库、AI API、开发工具的长期免费额度 |
-| 长期计划 `program` | 17 | OSS、学生、创业公司计划 |
-| 限时福利 `promo` | 6 | 试用金、一次性额度 |
-| 开源资助 `grant` | 3 | 现金资助与带薪实习 |
+| 免费档 `free_tier` | 76 | 云、数据库、AI API、开发工具的长期免费额度 |
+| 长期计划 `program` | 20 | OSS、学生、创业公司计划 |
+| 限时福利 `promo` | 18 | 试用金、一次性额度 |
+| 开源资助 `grant` | 4 | 现金资助与带薪实习 |
 | 黑客松 `hackathon` | 1 | 已确认日期的线下黑客松 |
 | Meetup `meetup` | 1 | 已确认日期的线上活动 |
 
@@ -118,3 +118,78 @@
 2. 运行 `npm run db:setup`，缺的条目会写入，已人工审核过的条目保留原版本。
 3. 运行 `npm run worker:once` 做一轮巡检；审核台在 `/admin`。
 4. 新增来源会自动注册为官方页面巡检源，后续条款变化会进入“变更与失效”队列。
+
+## 第三批新增（53 条）
+
+### 基础设施、存储与可观测性（18）
+
+| 福利 | 提供方 | 免费额度 | 官方页面 |
+|---|---|---|---|
+| Akamai/Linode $100 额度 | Akamai | $100（60 天） | [链接](https://www.linode.com/pricing/) |
+| Backblaze B2 | Backblaze | 前 10GB 免费 | [链接](https://www.backblaze.com/cloud-storage/pricing) |
+| Cloudflare R2 | Cloudflare | 每月 10GB | [链接](https://developers.cloudflare.com/r2/pricing/) |
+| Cloudinary Free | Cloudinary | 每月 25 credits | [链接](https://cloudinary.com/pricing) |
+| Uploadcare Free | Uploadcare | 免费套餐 | [链接](https://uploadcare.com/pricing/) |
+| Nhost Free | Nhost | 1GB 数据库 | [链接](https://nhost.io/pricing) |
+| Northflank Sandbox | Northflank | 最高 $20/月资源 | [链接](https://northflank.com/pricing) |
+| Zeabur Free | Zeabur | 免费套餐 | [链接](https://zeabur.com/pricing) |
+| Sevalla 试用 | Sevalla | 免费试用 | [链接](https://sevalla.com/pricing/) |
+| Grafana Cloud Free | Grafana Labs | 免费层 | [链接](https://grafana.com/pricing/) |
+| New Relic Free | New Relic | 每月 100GB | [链接](https://newrelic.com/pricing) |
+| Honeycomb Free | Honeycomb | 每月 2000 万事件 | [链接](https://www.honeycomb.io/pricing/) |
+| Better Stack Free | Better Stack | 个人免费 | [链接](https://betterstack.com/pricing) |
+| UptimeRobot Free | UptimeRobot | 50 个监控 | [链接](https://uptimerobot.com/pricing/) |
+| Cronitor Free | Cronitor | 每月 10 万事件 | [链接](https://cronitor.io/pricing) |
+| Tiger Cloud 试用 | Timescale | 免费试用 | [链接](https://www.timescale.com/pricing) |
+| Directus Cloud 试用 | Directus | 14 天 | [链接](https://directus.io/pricing) |
+| Lightning AI | Lightning AI | 1 个免费 CPU Studio | [链接](https://lightning.ai/pricing) |
+
+### 开发工具与效率（19）
+
+| 福利 | 提供方 | 免费额度 | 官方页面 |
+|---|---|---|---|
+| GitHub Actions | GitHub | 每月 2,000 分钟 | [链接](https://github.com/pricing) |
+| Postman Free | Postman | 免费套餐 | [链接](https://www.postman.com/pricing/) |
+| Bruno | Bruno | 开源免费 | [链接](https://www.usebruno.com/pricing) |
+| Warp Free | Warp | 30 条云端对话 | [链接](https://www.warp.dev/pricing) |
+| Obsidian Free | Obsidian | 个人免费 | [链接](https://obsidian.md/pricing) |
+| Linear Free | Linear | 免费套餐 | [链接](https://linear.app/pricing) |
+| Figma Starter | Figma | 500 AI credits/月 | [链接](https://www.figma.com/pricing/) |
+| Trello Free | Atlassian | 10 个协作者 | [链接](https://trello.com/pricing) |
+| Asana Free | Asana | 永久免费 | [链接](https://asana.com/pricing) |
+| ClickUp Free Forever | ClickUp | 不限成员 | [链接](https://clickup.com/pricing) |
+| monday.com Free | monday.com | 2 个席位 | [链接](https://monday.com/pricing) |
+| Adobe Express Free | Adobe | 免费计划 | [链接](https://www.adobe.com/express/pricing) |
+| Grammarly Free | Grammarly | 免费版 | [链接](https://www.grammarly.com/plans) |
+| DeepL Free | DeepL | 每月 50,000 字符 | [链接](https://www.deepl.com/pro-api) |
+| Napkin AI Free | Napkin AI | 每周 500 credits | [链接](https://www.napkin.ai/pricing) |
+| Comet Free | Comet | 免费计划 | [链接](https://www.comet.com/site/pricing/) |
+| LangSmith Developer | LangChain | 每月 5,000 traces | [链接](https://www.langchain.com/pricing) |
+| Eventbrite | Eventbrite | 免费建活动 | [链接](https://www.eventbrite.com/) |
+| MLH Fellowship | Major League Hacking | 12 周带薪实习 | [链接](https://mlh.io/) |
+
+### AI 媒体与 API（7）
+
+| 福利 | 提供方 | 免费额度 | 官方页面 |
+|---|---|---|---|
+| Gladia | Gladia | €50 额度 | [链接](https://www.gladia.io/pricing) |
+| Cartesia Free | Cartesia | 每月 20K credits | [链接](https://cartesia.ai/pricing) |
+| Mixedbread | Mixedbread | $5 一次性额度 | [链接](https://www.mixedbread.com/pricing) |
+| Synthesia Free | Synthesia | 每月 10 分钟视频 | [链接](https://www.synthesia.io/pricing) |
+| D-ID 试用 | D-ID | 免费试用 | [链接](https://www.d-id.com/pricing/) |
+| Amplitude Free | Amplitude | 免费计划 | [链接](https://amplitude.com/pricing) |
+| Mixpanel Free | Mixpanel | 永久免费 | [链接](https://mixpanel.com/pricing/) |
+
+### 国内云、创业与活动（9）
+
+| 福利 | 提供方 | 免费额度 | 官方页面 |
+|---|---|---|---|
+| 阿里云 ECS 试用 | 阿里云 | 12 个月 | [链接](https://www.alibabacloud.com/en/product/ecs) |
+| 京东云新人试用 | 京东云 | 试用 + Token | [链接](https://www.jdcloud.com/) |
+| UCloud 模型试用 | UCloud | 200+ 模型 | [链接](https://www.ucloud.cn/) |
+| 硅基流动 | 硅基流动 | 免费模型 + 新用户额度 | [链接](https://siliconflow.cn/pricing) |
+| Zendesk for Startups | Zendesk | 6 个月，50 席位 | [链接](https://www.zendesk.com/pricing/) |
+| Zendesk 试用 | Zendesk | 14 天 | [链接](https://www.zendesk.com/pricing/) |
+| Intercom 试用 | Intercom | 14 天 | [链接](https://www.intercom.com/pricing) |
+| Devfolio | Devfolio | 学生黑客松免费 | [链接](https://devfolio.co/) |
+| Hack Club | Hack Club | 青少年免费 | [链接](https://hackclub.com/) |

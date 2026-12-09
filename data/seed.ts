@@ -1,5 +1,6 @@
 import type { PerkData, Status } from "../src/lib/model";
 import { extraSeeds } from "./seed-extra";
+import { extraSeeds2 } from "./seed-extra2";
 
 export type Seed = {
   slug: string; title: string; vendor: string; kind: PerkData["kind"]; url: string; summary: string;
@@ -97,7 +98,7 @@ const baseSeeds: Seed[] = [
   },
 ];
 
-export const seeds: Seed[] = [...baseSeeds, ...extraSeeds];
+export const seeds: Seed[] = [...baseSeeds, ...extraSeeds, ...extraSeeds2];
 
 export function seedData(seed: Seed): PerkData {
   return {
