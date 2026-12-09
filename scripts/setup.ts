@@ -1,0 +1,42 @@
+import type { PerkData } from "../src/lib/model";
+import { readFile } from "node:fs/promises";
+import nextEnv from "@next/env";
+
+nextEnv.loadEnvConfig(process.cwd());
+const { sql } = await import("../src/lib/db");
+const { publishPerk } = await import("../src/lib/catalog");
+const { reviewedAt, seedData, seeds } = await import("../data/seed");
+
+try {
+  await sql.unsafe(await readFile("data/schema.sql", "utf8"));
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(892661)`;
+    for (const seed of seeds) {
+      const [exists] = await tx`select slug from perks where slug = ${seed.slug}`;
+      if (!exists) {
+        await publishPerk(tx, { slug: seed.slug, data: seedData(seed), status: seed.status ?? "active",
+          reason: seed.reason ?? "首次收录，已核对官方资料", actor: "seed", verifiedAt: reviewedAt });
+      }
+
+    }
+    const officialSources = seeds.map((seed) => ({
+      id: `official-${seed.slug}`, name: `${seed.title} 官方页面`, type: "html_watch",
+      url: seed.url, vendor: seed.vendor, kind: seed.kind, trust: 5, minutes: 1440,
+    }));
+    const feeds: { id: string; name: string; type: string; url: string; vendor: string | null;
+      kind: PerkData["kind"] | null; trust: number; minutes: number }[] = [
+      { id: "free-for-dev", name: "free-for.dev 社区清单", type: "github_repo", url: "https://api.github.com/repos/ripienaar/free-for-dev/readme", vendor: null, kind: "free_tier", trust: 3, minutes: 360 },
+      { id: "cloudflare-blog", name: "Cloudflare Blog", type: "rss", url: "https://blog.cloudflare.com/rss/", vendor: "Cloudflare", kind: null, trust: 4, minutes: 360 },
+      { id: "nodejs-blog", name: "Node.js Blog", type: "rss", url: "https://nodejs.org/en/feed/blog.xml", vendor: "Node.js", kind: null, trust: 4, minutes: 360 },
+      { id: "github-blog", name: "GitHub Blog", type: "rss", url: "https://github.blog/feed/", vendor: "GitHub", kind: null, trust: 4, minutes: 360 },
+    ];
+    for (const source of [...officialSources, ...feeds]) {
+      await tx`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes)
+        values (${source.id},${source.name},${source.type},${source.url},${source.vendor},${source.kind},${source.trust},${source.minutes})
+        on conflict do nothing`;
+    }
+  });
+  console.log(`Database ready. Seed catalog: ${seeds.length} entries.`);
+} finally {
+  await sql.end();
+}

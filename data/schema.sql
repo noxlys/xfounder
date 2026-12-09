@@ -1,0 +1,77 @@
+create extension if not exists pg_trgm;
+
+create table if not exists sources (
+  id text primary key, name text not null, type text not null, url text not null, vendor text,
+  kind text, trust int not null check (trust between 1 and 5),
+  interval_minutes int not null check (interval_minutes between 15 and 43200), enabled boolean not null default true,
+  next_run_at timestamptz not null default now(), last_run_at timestamptz, last_ok_at timestamptz,
+  fail_streak int not null default 0, last_error text, inventory jsonb not null default '[]',
+  lease_until timestamptz, lease_token uuid
+);
+create table if not exists snapshots (
+  id integer generated always as identity primary key,
+  url text not null, hash text not null, body text not null, created_at timestamptz not null default now(),
+  unique(url, hash)
+);
+create table if not exists perks (
+  slug text primary key, data jsonb not null, official_key text not null,
+  search_text text not null, status text not null, reason text not null, version int not null,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  verified_at timestamptz, verified_by text, confirms int not null default 0, reports int not null default 0,
+  next_check_at timestamptz, fail_streak int not null default 0, last_failure_at timestamptz,
+  stable_count int not null default 0, snapshot_id integer references snapshots(id),
+  lease_until timestamptz, lease_token uuid
+);
+create index if not exists perks_search_idx on perks using gin (search_text gin_trgm_ops);
+create index if not exists perks_due_idx on perks (next_check_at);
+create index if not exists perks_official_idx on perks (official_key);
+create table if not exists perk_versions (
+  slug text references perks(slug) not null, version int not null, data jsonb not null,
+  status text not null, reason text not null, actor text not null, diff jsonb not null,
+  created_at timestamptz not null default now(), primary key(slug, version)
+);
+create table if not exists candidates (
+  id uuid primary key default gen_random_uuid(), item_key text not null unique,
+  source_id text references sources(id), url text not null, title text, notes text,
+  state text not null default 'pending', snapshot_id integer references snapshots(id),
+  extracted jsonb not null default '{}', confidence real not null default 0,
+  match_slug text references perks(slug), published_slug text references perks(slug),
+  decision text, created_at timestamptz not null default now(), decided_at timestamptz
+);
+create table if not exists checks (
+  id bigint generated always as identity primary key, slug text not null references perks(slug),
+  result text not null, detail text, snapshot_id integer references snapshots(id),
+  created_at timestamptz not null default now()
+);
+create table if not exists proposals (
+  id uuid primary key default gen_random_uuid(), slug text not null references perks(slug), key text not null,
+  reason text not null, suggested_status text, patch jsonb not null default '{}',
+  base_version int not null, snapshot_id integer references snapshots(id), decision text,
+  state text not null default 'pending', created_at timestamptz not null default now(), decided_at timestamptz,
+  unique (slug, key)
+);
+create index if not exists proposals_pending_idx on proposals(slug) where state = 'pending';
+create table if not exists signals (
+  slug text not null references perks(slug), identity text not null, kind text not null, reason text,
+  weight real not null, created_at timestamptz not null default now(), primary key(slug, identity)
+);
+create table if not exists bookmarks (
+  identity text not null, slug text not null references perks(slug), claimed boolean not null default false,
+  created_at timestamptz not null default now(), primary key(identity, slug)
+);
+create table if not exists notices (
+  id bigint generated always as identity primary key, identity text not null, slug text not null references perks(slug),
+  event_key text not null, message text not null, created_at timestamptz not null default now(),
+  unique(identity, slug, event_key)
+);
+create table if not exists subscriptions (
+  id uuid primary key default gen_random_uuid(), email text not null, filters jsonb not null,
+  confirmed_at timestamptz, last_sent_at timestamptz, created_at timestamptz not null default now()
+);
+create unique index if not exists subscriptions_recipient_idx on subscriptions (email, md5(filters::text));
+create table if not exists request_limits (
+  key text primary key, hits integer not null, renew_at timestamptz not null
+);
+alter table candidates add column if not exists prefill_at timestamptz;
+alter table candidates add column if not exists prefill_attempts int not null default 0;
+alter table candidates add column if not exists prefill_error text;

@@ -1,0 +1,143 @@
+import { sql, type Transaction } from "./db";
+import {
+  availableStatus, closedStatus, day, displayAudiences, displayKinds, effectiveStatus, eventKind, includesQuote,
+  normalizeText, normalizeUrl, perkSchema, type Filters, type Perk, type PerkData, type Status,
+} from "./model";
+
+export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
+export function readFilters(input: Record<string, string | string[] | undefined> | URLSearchParams): Filters {
+  return Object.fromEntries(queryKeys.map((key) => {
+    const value = input instanceof URLSearchParams ? input.get(key) : input[key];
+    return [key, typeof value === "string" ? value.trim().slice(0, 100) : undefined];
+  }));
+}
+export function queryString(filters: Filters) {
+  const params = new URLSearchParams();
+  for (const key of queryKeys) if (filters[key]) params.set(key, filters[key]);
+  return params.size ? `?${params}` : "";
+}
+
+function withStatus(perk: Perk): Perk {
+  const status = effectiveStatus(perk.data, perk.status);
+  return { ...perk, status, reason: status === "expired" && perk.status !== status ? "官方公布的截止时间已过" : perk.reason };
+}
+
+export async function getPerk(slug: string) {
+  const [perk] = await sql<Perk[]>`select * from perks where slug = ${slug}`;
+  return perk ? withStatus(perk) : null;
+}
+
+export function matchesFilters(perk: Perk, filters: Filters) {
+  const { data, status } = perk;
+  const { kind, aud, region, card, tag, city, mode, min, max } = filters;
+  return (!kind || data.kind === kind) && (!aud || data.audiences.some((key) => key === aud))
+    && (!region || data.region === region) && (!card || data.card === (card === "yes"))
+    && (!tag || data.tags.includes(tag)) && (!city || normalizeText(data.city ?? "") === normalizeText(city))
+    && (!mode || data.mode === mode || (mode === "online" && data.mode === "hybrid"))
+    && (!min || (data.valueUsd != null && data.valueUsd >= Number(min)))
+    && (!max || (data.valueUsd != null && data.valueUsd <= Number(max)))
+    && (filters.status === "all" ? status !== "archived" : filters.status ? status === filters.status : !closedStatus(status));
+}
+
+export async function listPerks(filters: Filters = {}, events = false) {
+  const q = normalizeText(filters.q ?? "");
+  const tokens = q.split(" ").filter(Boolean).slice(0, 8);
+  const matching = tokens.map((token) => {
+    const term = token.replace(/[\\%_]/g, "\\$&");
+    const fuzzy = /^[a-z\d.-]{4,}$/i.test(token);
+    return sql`(search_text like ${`%${term}%`} or (${fuzzy} and ${token} <% search_text))`;
+  });
+  const where = matching.reduce((clause, condition) => sql`${clause} and ${condition}`, sql`true`);
+  const rows = (await sql<Perk[]>`select * from perks where ${where} order by created_at desc, slug`)
+    .map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
+  const time = (p: Perk) => Date.parse(p.data.deadline ?? (events ? p.data.startsAt : p.data.endsAt) ?? "") || Infinity;
+  const sorting = filters.sort ?? (events ? "deadline" : "");
+  if (sorting === "deadline") rows.sort((a, b) => time(a) - time(b));
+  if (sorting === "value") rows.sort((a, b) => (b.data.valueUsd ?? -1) - (a.data.valueUsd ?? -1));
+  if (sorting === "confirmed") rows.sort((a, b) => b.confirms - a.confirms);
+  if (sorting === "popular") rows.sort((a, b) => b.confirms + b.reports - a.confirms - a.reports);
+  return rows;
+}
+
+export function searchText(data: PerkData) {
+  return normalizeText([data.title, data.vendor, data.summary, data.value, displayKinds[data.kind],
+    data.city, ...data.audiences.map((a) => displayAudiences[a]), ...data.tags, ...data.aliases].join(" "));
+}
+
+export async function versions(slug?: string) {
+  return sql<{slug: string; version: number; data: PerkData; status: Status; reason: string; actor: string;
+    diff: Record<string, { from: unknown; to: unknown }>; created_at: Date }[]>`
+    select * from perk_versions where ${slug ? sql`slug = ${slug}` : sql`true`}
+    order by created_at desc, version desc limit 100
+  `;
+}
+
+export function alternatives(perk: Perk, catalog: Perk[]) {
+  const score = (p: Perk) => Number(p.data.kind === perk.data.kind) * 4
+    + p.data.audiences.filter((a) => perk.data.audiences.includes(a)).length * 2
+    + p.data.tags.filter((tag) => perk.data.tags.includes(tag)).length;
+  return catalog.filter((p) => p.slug !== perk.slug && availableStatus(p.status))
+    .sort((a, b) => score(b) - score(a)).slice(0, 3);
+}
+
+export function changes(before: Record<string, unknown>, after: Record<string, unknown>) {
+  return Object.fromEntries(Object.keys({ ...before, ...after })
+    .filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
+    .map((key) => [key, { from: before[key] ?? null, to: after[key] ?? null }]));
+}
+
+export function checkInterval(data: PerkData, stable = 0) {
+  const [base, max] = data.kind === "promo" ? [1, 3] : eventKind(data.kind) ? [1, 1]
+    : data.tags.includes("AI API") ? [2, 7] : data.kind === "free_tier" ? [7, 30] : [3, 14];
+  return Math.min(max, base * 1.5 ** stable) * day;
+}
+export const slugKey = (input: string) => input.normalize("NFKC").toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100);
+
+export async function publishPerk(tx: Transaction, {
+  slug, data, status, reason, actor, existing, verifiedAt,
+}: {
+  slug: string; data: PerkData; status: Status; reason: string; actor: string;
+  existing?: Perk; verifiedAt?: Date;
+}) {
+  // Machine transitions reuse the validated published payload.
+  if (actor !== "system") {
+    data = perkSchema.parse(data);
+    for (const evidence of data.evidence) {
+      if (!evidence.snapshot) continue;
+      const [snapshot] = await tx<{ url: string; body: string }[]>`select url, body from snapshots where id = ${evidence.snapshot}`;
+      if (!snapshot || normalizeUrl(snapshot.url) !== normalizeUrl(evidence.url) || !includesQuote(snapshot.body, evidence.quote)) {
+        throw new Error("证据与快照不一致");
+      }
+    }
+  }
+  const next = effectiveStatus(data, status);
+  const version = (existing?.version ?? 0) + 1;
+  const diff = existing ? changes({ ...existing.data, status: existing.status }, { ...data, status: next }) : {};
+  if (existing && !Object.keys(diff).length && existing.reason === reason && !verifiedAt) return;
+  const verified = verifiedAt ?? existing?.verified_at ?? null;
+  const verifiedBy = verifiedAt ? "human" : existing?.verified_by ?? null;
+  const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at : new Date(Date.now() + checkInterval(data))) : null;
+  const officialKey = normalizeUrl(data.officialUrl);
+  const baseline = existing && existing.official_key === officialKey ? existing.snapshot_id : null;
+  await tx`
+    insert into perks (slug, data, official_key, search_text, status, reason, version, verified_at,
+      verified_by, next_check_at, snapshot_id)
+    values (${slug}, ${tx.json(data)}, ${officialKey}, ${searchText(data)}, ${next},
+      ${reason}, ${version}, ${verified}, ${verifiedBy}, ${due}, ${baseline})
+    on conflict (slug) do update set data=excluded.data, official_key=excluded.official_key,
+      search_text=excluded.search_text, status=excluded.status, reason=excluded.reason,
+      version=excluded.version, updated_at=now(), verified_at=excluded.verified_at,
+      verified_by=excluded.verified_by, next_check_at=excluded.next_check_at,
+      snapshot_id=excluded.snapshot_id
+  `;
+  await tx`
+    insert into perk_versions (slug, version, data, status, reason, actor, diff)
+    values (${slug}, ${version}, ${tx.json(data)}, ${next}, ${reason}, ${actor}, ${tx.json(diff as never)})
+  `;
+  if (existing && (Object.keys(diff).length || existing.reason !== reason)) {
+    await tx`insert into notices (identity, slug, event_key, message)
+      select identity, slug, ${`v${version}`}, ${`${data.title} · ${reason}`} from bookmarks where slug = ${slug}
+      on conflict do nothing`;
+  }
+}

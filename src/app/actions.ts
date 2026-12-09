@@ -1,0 +1,96 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { githubEnabled, signIn, signOut } from "@/auth";
+import { sql, rateLimit } from "@/lib/db";
+import { clientRateKey, getIdentity, hash, signedToken, siteUrl } from "@/lib/identity";
+import { normalizeUrl, publicUrl } from "@/lib/model";
+import { recordSignal } from "@/lib/workflow";
+import { queryString, readFilters } from "@/lib/catalog";
+import { sendMail } from "@/lib/mail";
+
+export async function login() {
+  if (githubEnabled) await signIn("github", { redirectTo: "/me" });
+}
+export async function logout() {
+  if (githubEnabled) await signOut({ redirectTo: "/" });
+}
+
+export async function submitPerk(form: FormData) {
+  const url = publicUrl.safeParse(String(form.get("url") ?? "").trim());
+  const title = String(form.get("title") ?? "").trim().slice(0, 150);
+  const notes = String(form.get("notes") ?? "").trim().slice(0, 2000);
+  if (!url.success || form.get("address")) redirect("/submit?error=invalid");
+  const viewer = (await getIdentity(true))!;
+  if (!await rateLimit(await clientRateKey("submit", viewer.key), 8, 3600)) redirect("/submit?error=limited");
+  const key = normalizeUrl(url.data);
+  const [entry] = await sql<{ id: string }[]>`
+    insert into candidates (item_key,url,title,notes)
+    values (${`submission:${key}`},${key},${title || null},${notes || null})
+    on conflict (item_key) do nothing returning id
+  `;
+  if (!entry) redirect("/submit?error=duplicate");
+  revalidatePath("/admin");
+  redirect(`/submit?id=${entry.id}`);
+}
+
+export async function feedback(slug: string, form: FormData) {
+  const type = String(form.get("type") ?? "");
+  const reason = String(form.get("reason") ?? "");
+  const href = `/p/${encodeURIComponent(slug)}`;
+  const reasons = ["closed", "terms", "region", "link", "other"];
+  if (!["works", "broken", "changed"].includes(type) || (type !== "works" && !reasons.includes(reason))) {
+    redirect(`${href}?feedback=reason#feedback`);
+  }
+  const identity = (await getIdentity(true))!;
+  const rateKey = await clientRateKey("feedback", identity.key);
+  if (!await rateLimit(rateKey, 12, 3600)) redirect(`${href}?feedback=limited#feedback`);
+  const feedbackIdentity = identity.signedIn ? identity.key : rateKey;
+  const result = await recordSignal(slug, feedbackIdentity, type, type === "works" ? null : reason, identity.signedIn);
+  revalidatePath(href);
+  redirect(`${href}?feedback=${result}#feedback`);
+}
+
+export async function bookmark(slug: string, mode: "toggle" | "claim", returnTo: "detail" | "me") {
+  const viewer = (await getIdentity(true))!;
+  await sql.begin(async (tx) => {
+    const [perk] = await tx`select slug from perks where slug=${slug} for update`;
+    if (!perk) return;
+    const [current] = await tx<{ claimed: boolean }[]>`select claimed from bookmarks where slug=${slug} and identity=${viewer.key}`;
+    if (mode === "toggle" && current) {
+      await tx`delete from bookmarks where slug=${slug} and identity=${viewer.key}`;
+    } else {
+      await tx`insert into bookmarks (identity,slug,claimed) values (${viewer.key},${slug},${mode === "claim"})
+        on conflict (identity,slug) do update set claimed=not bookmarks.claimed`;
+    }
+  });
+  revalidatePath("/me");
+  revalidatePath(`/p/${slug}`);
+  redirect(returnTo === "me" ? "/me" : `/p/${encodeURIComponent(slug)}`);
+}
+
+export async function subscribe(form: FormData) {
+  const filterParams = new URLSearchParams(String(form.get("filters") ?? "").slice(0, 1500));
+  const filters = readFilters(filterParams);
+  const query = queryString(filters);
+  const next = (result: string) => `/feeds${query || "?"}${query ? "&" : ""}result=${result}`;
+  const email = z.email().max(250).safeParse(String(form.get("email") ?? "").trim().toLowerCase());
+  if (!email.success) redirect(next("invalid"));
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || (process.env.AUTH_SECRET?.length ?? 0) < 32) redirect(next("disabled"));
+  if (!await rateLimit(await clientRateKey("subscribe", email.data), 4, 3600)
+    || !await rateLimit(`subscribe-email:${hash(email.data)}`, 2, 3600)) redirect(next("limited"));
+  const [row] = await sql<{ id: string; confirmed_at: Date | null }[]>`
+    insert into subscriptions (email,filters) values (${email.data},${sql.json(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))) as Record<string, string>)})
+    on conflict (email,md5(filters::text)) do update set email=excluded.email
+    returning id, confirmed_at
+  `;
+  if (!row.confirmed_at) {
+    const token = signedToken(row.id, "confirm");
+    const link = `${siteUrl()}/api/subscriptions?id=${row.id}&token=${token}&action=confirm`;
+    try { await sendMail(email.data, "确认订阅 xFounder 周报", `点击并确认订阅：\n${link}`); }
+    catch { redirect(next("failed")); }
+  }
+  redirect(next("sent"));
+}

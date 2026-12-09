@@ -3,3 +3,44 @@
 # xFounder
 
 Created in [T3 Code](https://t3.codes).
+
+开发者福利雷达：开源计划、AI Token、云 Credits、黑客松、Meetup 一站聚合，并持续保鲜。
+
+设计文档见 [docs/](docs/README.md)。
+
+## 本地运行
+
+需要 Node.js 22.13+ 和 Docker Compose。应用、审核台和任务进程使用同一个 PostgreSQL 数据库。
+
+```bash
+npm ci
+cp .env.example .env.local
+docker compose up -d --wait
+npm run db:setup
+npm run dev
+```
+
+打开 [http://localhost:3000](http://localhost:3000)。另开终端运行 `npm run worker`，或运行 `npm run worker:once` 执行一轮发现任务、投稿预填、保鲜检查和周报。再次运行 `npm run db:setup` 会补齐表与种子记录，保留已审核的版本。
+
+审核台在 `/admin`。在 `.env.local` 设置至少 32 字符的 `AUTH_SECRET` 和至少 12 字符的 `ADMIN_PASSWORD`，再重启应用。可用 `openssl rand -hex 32` 生成随机密钥。
+
+| 配置 | 用途 |
+| --- | --- |
+| `AUTH_GITHUB_ID`、`AUTH_GITHUB_SECRET` | 启用 GitHub 登录。生产环境将 `AUTH_URL` 设为 `SITE_URL`，回调地址为 `SITE_URL/api/auth/callback/github` |
+| `ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL` | 启用有证据的字段抽取和内容对比。未配置时使用标题与规则预填、正文差异和人工审核 |
+| `RESEND_API_KEY`、`EMAIL_FROM` | 启用带确认与退订链接的邮件周报。RSS 无需配置 |
+| `TRUSTED_CLIENT_IP_HEADER` | 公网部署时填写由反向代理覆盖的客户端地址头，给匿名投稿、反馈及登录尝试限频 |
+| `DATABASE_URL`、`SITE_URL` | 部署时分别指定数据库连接和 HTTPS 站点地址。Postgres 需要 `pg_trgm` 扩展 |
+
+## 审核与保鲜
+
+- 用户投稿、RSS、ICS、GitHub 清单和官方页面可进入候选队列。审核页面保留来源与快照，运营可以编辑后发布、合并或驳回。
+- 审核通过后，福利详情、版本历史与收藏提醒在同一事务写入。自动巡检识别链接异常、证据变化和结束提示，并将可疑条目送入变更队列。关键条款变更需人工复核。
+- 截止到达时，前台即时显示失效。任务进程同步保存状态与版本历史。失效页面保留官方来源与替代福利，满 90 天后从目录归档。
+- 初始数据有 11 条官方来源福利和 15 个来源配置。各源的运行结果在审核台可查，遇到拒绝抓取的页面时保留人工审核入口。
+
+## 当前实现范围
+
+这版用单个 Next.js 应用、Postgres 和独立任务进程，`pg_trgm` 提供搜索，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、全站英文界面、Meilisearch、R2 和托管任务编排尚未交付。GitHub 和 Resend 需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
+
+运行 `npm run check` 和 `npm run build` 检查类型和生产构建。

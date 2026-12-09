@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>xFounder · 开发者福利雷达（原型）</title>
+<style>
+  :root{
+    --brand:#dc2626; --bg:#fafafa; --panel:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+    --active:#16a34a; --upcoming:#2563eb; --ending:#ea580c; --suspect:#ca8a04; --paused:#64748b; --expired:#374151;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0b0b0c; --panel:#141416; --line:#26262b; --text:#f3f4f6; --muted:#9ca3af; --expired:#9ca3af; }
+  }
+  *{box-sizing:border-box} body{margin:0;font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+  a{color:inherit;text-decoration:none}
+  .num{font-variant-numeric:tabular-nums}
+  header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .wrap{max-width:1200px;margin:0 auto;padding:0 20px}
+  .nav{display:flex;align-items:center;gap:20px;height:56px}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:700}
+  .logo i{width:26px;height:26px;border-radius:7px;background:var(--brand);color:#fff;display:grid;place-items:center;font-style:normal;font-size:14px}
+  .nav a.l{color:var(--muted)} .nav a.l.on{color:var(--text);font-weight:600}
+  .search{flex:1;max-width:340px;margin-left:auto;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px;color:var(--muted)}
+  .btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 12px;cursor:pointer;color:var(--text);font:inherit}
+  .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  .hero{padding:28px 0 18px}
+  .hero h1{margin:0 0 6px;font-size:26px}
+  .stats{color:var(--muted)} .stats b{color:var(--text)}
+  .persona{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;cursor:pointer;user-select:none}
+  .chip.on{border-color:var(--text);background:var(--text);color:var(--bg)}
+  .layout{display:grid;grid-template-columns:220px 1fr 280px;gap:20px;padding-bottom:60px}
+  @media (max-width:1050px){.layout{grid-template-columns:1fr}.side,.filters{display:none}}
+  .filters h4,.side h4{margin:16px 0 8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .filters label{display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer}
+  .toolbar{display:flex;align-items:center;gap:10px;margin:8px 0 12px;color:var(--muted)}
+  .toolbar .sp{flex:1}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:border-color .15s, transform .15s}
+  .card:hover{border-color:color-mix(in srgb,var(--text) 35%,var(--line));transform:translateY(-1px)}
+  .card .top{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+  .av{width:20px;height:20px;border-radius:5px;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+  .card h3{margin:8px 0 2px;font-size:15px}
+  .val{font-size:16px;font-weight:700}
+  .meta{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:12px;color:var(--muted)}
+  .meta span{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .fresh{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
+  .badge{margin-left:auto;display:inline-flex;gap:4px;align-items:center;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;border:1px solid currentColor}
+  .s-active{color:var(--active)} .s-upcoming{color:var(--upcoming)} .s-ending{color:var(--ending)} .s-suspect{color:var(--suspect)} .s-paused{color:var(--paused)} .s-expired{color:var(--expired)}
+  .card.expired{opacity:.6} .card.expired h3{text-decoration:line-through}
+  .elig{font-size:12px;font-weight:600;margin-left:6px}
+  .side .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+  .side li{list-style:none;display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+  .side li:last-child{border:0} .side ul{margin:0;padding:0}
+  .side .cd{color:var(--ending);font-weight:600;white-space:nowrap}
+  .side .x{color:var(--muted);text-decoration:line-through}
+  .ev{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)} .ev:last-child{border:0}
+  .date{min-width:42px;text-align:center;border:1px solid var(--line);border-radius:8px;padding:2px 0;font-weight:700;line-height:1.2}
+  .date small{display:block;font-weight:400;color:var(--muted);font-size:10px}
+  /* drawer */
+  .mask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:10}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,100%);background:var(--panel);border-left:1px solid var(--line);z-index:11;transform:translateX(100%);transition:transform .2s;overflow:auto}
+  .drawer.open{transform:none} .mask.open{display:block}
+  .d-in{padding:22px 26px}
+  .d-grid{display:grid;grid-template-columns:1fr 220px;gap:20px} @media (max-width:700px){.d-grid{grid-template-columns:1fr}}
+  .kv{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .kv div{display:flex;justify-content:space-between;padding:4px 0;font-size:13px} .kv div span:first-child{color:var(--muted)}
+  .sec{margin:18px 0 6px;font-weight:700}
+  .rule{padding:4px 0;font-size:13px}
+  blockquote{margin:6px 0;padding:8px 12px;border-left:3px solid var(--brand);background:var(--bg);border-radius:0 8px 8px 0;font-size:13px}
+  .tl{border-left:2px solid var(--line);margin-left:6px;padding-left:14px;font-size:13px}
+  .tl div{position:relative;padding:4px 0} .tl div::before{content:"";position:absolute;left:-19px;top:11px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .sig{display:flex;gap:6px;flex-wrap:wrap}
+  .note{font-size:12px;color:var(--muted);text-align:center;padding:10px;border-top:1px solid var(--line)}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;display:none;z-index:20}
+</style>
+</head>
+<body>
+<header><div class="wrap nav">
+  <a class="logo" href="#"><i>X</i>xFounder</a>
+  <a class="l on" href="#">福利库</a><a class="l" href="#">活动</a><a class="l" href="#">资格匹配</a><a class="l" href="#">变更流</a>
+  <div class="search">🔍 搜索福利、厂商、活动…  ⌘K</div>
+  <button class="btn" id="login">GitHub 登录</button>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>开发者福利雷达</h1>
+    <div class="stats num"><b>1,284</b> 条有效福利 · <b>96%</b> 在 30 天内验证过 · 今日新增 <b>12</b> · 今日失效 <b>3</b></div>
+    <div class="persona" id="persona">
+      <span class="chip" data-aud="oss">🧑‍💻 我是 OSS 维护者</span>
+      <span class="chip" data-aud="student">🎓 我是学生</span>
+      <span class="chip" data-aud="startup">🚀 我在创业</span>
+      <span class="chip" data-aud="event">🏆 找黑客松 / 活动</span>
+    </div>
+  </section>
+
+  <div class="layout">
+    <aside class="filters" id="filters">
+      <h4>类型</h4>
+      <label><input type="checkbox" value="program" data-f="kind"> 长期计划</label>
+      <label><input type="checkbox" value="free_tier" data-f="kind"> 免费额度</label>
+      <label><input type="checkbox" value="promo" data-f="kind"> 限时活动</label>
+      <label><input type="checkbox" value="hackathon" data-f="kind"> 黑客松</label>
+      <label><input type="checkbox" value="meetup" data-f="kind"> Meetup / 大会</label>
+      <h4>条件</h4>
+      <label><input type="checkbox" id="fCn"> 🇨🇳 国内可用</label>
+      <label><input type="checkbox" id="fCard"> 💳 无需信用卡</label>
+      <label><input type="checkbox" id="fExpired"> ⚫ 显示已失效</label>
+      <h4>订阅</h4>
+      <button class="btn" style="width:100%" onclick="toast('已生成 RSS：/feeds/perks.xml?'+qs())">🔔 订阅当前筛选</button>
+    </aside>
+
+    <section>
+      <div class="toolbar"><span id="count" class="num"></span><span class="sp"></span>
+        排序 <select class="btn" id="sort"><option value="new">最新</option><option value="deadline">即将截止</option><option value="value">价值最高</option><option value="confirm">确认最多</option></select>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <aside class="side">
+      <div class="box"><h4 style="margin-top:0">⏰ 即将截止</h4><ul id="ending"></ul></div>
+      <div class="box"><h4 style="margin-top:0">📅 本周活动 · 上海/线上</h4><div id="events"></div></div>
+      <div class="box"><h4 style="margin-top:0">⚫ 最近失效（别再去了）</h4><ul id="expired"></ul></div>
+    </aside>
+  </div>
+  <div class="note">⚠️ 原型 · 所有条目均为示例数据，来源于 2026-12 的二手调研，未经官方核实</div>
+</main>
+
+<div class="mask" id="mask"></div>
+<aside class="drawer" id="drawer"><div class="d-in" id="dIn"></div></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const S = { active:["🟢","可领取","s-active"], upcoming:["🔵","即将开始","s-upcoming"], ending:["🟠","即将截止","s-ending"],
+            suspect:["🟡","待确认","s-suspect"], paused:["⏸","暂停","s-paused"], expired:["⚫","已失效","s-expired"] };
+const KIND = { program:"长期计划", free_tier:"免费额度", promo:"限时活动", hackathon:"黑客松", meetup:"Meetup" };
+const NOW = new Date("2026-12-09T10:00:00+08:00");
+const P = [
+ {id:1,vendor:"Anthropic",c:"#c2410c",kind:"program",title:"Claude for Open Source",value:"6 个月 Claude Max",usd:1200,aud:["oss"],
+  tags:["⭐ 5k+ star","🌍 全球"],cn:false,card:false,status:"active",ver:3,confirm:41,added:"2026-02-26",
+  rules:[["GitHub star ≥ 5,000","4,180","near","差 820"],["或 npm 月下载 ≥ 1M","未连接","na",""],["且 近 3 个月有提交","✓","ok",""]],
+  quote:["six months of Claude Max 20x","claude.com"],
+  hist:[["2026-11-09","资格门槛放宽（官方页 diff，人工确认）"],["2026-06-30","状态 → 暂停（官方：申请截止）"],["2026-02-26","首次收录（官方博客 RSS）"]]},
+ {id:2,vendor:"GitHub",c:"#111827",kind:"program",title:"Copilot Pro for OSS Maintainers",value:"免费 Copilot Pro（含 $10/月 AI Credits）",usd:120,aud:["oss"],
+  tags:["自动判定","每月复核"],cn:true,card:false,status:"active",ver:6,confirm:88,added:"2025-03-01",elig:"ok"},
+ {id:3,vendor:"智谱",c:"#4f46e5",kind:"free_tier",title:"GLM-4-Flash 免费调用",value:"永久免费",usd:50,aud:["all"],tags:["LLM API"],cn:true,card:false,status:"active",ver:9,confirm:203,added:"2025-01-10"},
+ {id:4,vendor:"硅基流动",c:"#7c3aed",kind:"promo",title:"新人赠送 Token",value:"2,000 万 Tokens / 30 天",usd:14,aud:["all"],tags:["LLM API","实名"],cn:true,card:false,status:"suspect",ver:12,confirm:17,added:"2026-03-02",
+  hist:[["2026-12-08","用户报告「额度有变」×3，正在复核"],["2026-03-02","首次收录"]]},
+ {id:5,vendor:"Google",c:"#2563eb",kind:"free_tier",title:"Google AI Studio 免费档",value:"Gemini Flash 5 RPM / 20 RPD",usd:20,aud:["all"],tags:["LLM API"],cn:false,card:false,status:"active",ver:2,confirm:65,added:"2025-05-20"},
+ {id:6,vendor:"AWS",c:"#f59e0b",kind:"program",title:"AWS Activate Founders",value:"$1,000 Credits（最高 $5k）",usd:1000,aud:["startup"],tags:["云","可用于 Bedrock"],cn:false,card:true,status:"active",ver:5,confirm:22,added:"2024-11-11"},
+ {id:7,vendor:"支付宝",c:"#1677ff",kind:"hackathon",title:"「智能体涌现奖」首轮",value:"总奖池 ¥1,000 万",usd:1400000,aud:["all","event"],tags:["Agent"],cn:true,card:false,status:"ending",deadline:"2026-12-15",ver:1,confirm:5,added:"2026-11-20"},
+ {id:8,vendor:"阿里云天池",c:"#ff6a00",kind:"hackathon",title:"2026 Qoder 高校创造力大赛",value:"奖池 ¥88,500",usd:12000,aud:["student","event"],tags:["线上"],cn:true,card:false,status:"ending",deadline:"2026-12-15",ver:1,confirm:3,added:"2026-10-29"},
+ {id:9,vendor:"魔搭 ModelScope",c:"#6d28d9",kind:"meetup",title:"2026 魔搭开发者大会",value:"免费参会",usd:0,aud:["all","event"],tags:["上海·西岸","12/12"],cn:true,card:false,status:"upcoming",date:"2026-12-12",ver:1,confirm:9,added:"2026-11-25"},
+ {id:10,vendor:"BayHack",c:"#0d9488",kind:"hackathon",title:"大湾区黑客松 BayHack",value:"激励 ¥30 万",usd:42000,aud:["all","event"],tags:["佛山·线下","12/18–20"],cn:true,card:false,status:"upcoming",date:"2026-12-18",ver:1,confirm:2,added:"2026-12-01"},
+ {id:11,vendor:"GitHub Education",c:"#111827",kind:"program",title:"Copilot Student",value:"免费 Copilot",usd:120,aud:["student"],tags:["暂停新注册"],cn:true,card:false,status:"paused",ver:4,confirm:0,added:"2024-09-01",
+  hist:[["2026-04-20","状态 → 暂停（官方：暂停新注册）"]]},
+ {id:12,vendor:"DigitalOcean",c:"#0080ff",kind:"program",title:"学生包 $200 Credits",value:"$200 Credits",usd:200,aud:["student"],tags:["云"],cn:false,card:true,status:"expired",endedAt:"2026-07-31",ver:7,confirm:0,added:"2023-01-01",
+  hist:[["2026-07-31","状态 → 已失效（L0 时间规则 + 官方公告）"]]},
+ {id:13,vendor:"讯飞星辰",c:"#2563eb",kind:"promo",title:"Qwen 系列不限量",value:"不限量",usd:0,aud:["all"],tags:["LLM API"],cn:true,card:false,status:"expired",endedAt:"2026-06-30",ver:3,confirm:0,added:"2026-05-30"},
+ {id:14,vendor:"CodeRabbit",c:"#ea580c",kind:"free_tier",title:"公共仓库 AI Code Review",value:"公共仓库免费",usd:300,aud:["oss"],tags:["Code Review"],cn:true,card:false,status:"active",ver:2,confirm:31,added:"2025-07-07"},
+];
+const ago = d => { const n = Math.round((NOW - new Date(d))/864e5); return n<=0?"今天":n+" 天前"; };
+const days = d => Math.ceil((new Date(d+"T23:59:00+08:00") - NOW)/864e5);
+const verified = p => ["今天","1 天前","2 天前","3 天前","5 天前"][p.id%5];
+let st = { aud:null, kind:new Set(), cn:false, card:false, expired:false, sort:"new", login:false };
+
+function badge(s){ const [i,t,c]=S[s]; return `<span class="badge ${c}">${i} ${t}</span>`; }
+function elig(p){ if(!st.login) return ""; const e = p.elig || (p.rules? "near": (p.aud.includes("all")?"ok":null));
+  return e==="ok"?`<span class="elig s-active">✅ 你符合</span>`:e==="near"?`<span class="elig s-ending">🟠 差 820 star</span>`:""; }
+function card(p){
+  const dl = p.deadline? `<span>⏰ ${days(p.deadline)} 天后截止</span>`:"";
+  return `<article class="card ${p.status==='expired'?'expired':''}" onclick="openD(${p.id})">
+    <div class="top"><span class="av" style="background:${p.c}">${p.vendor[0]}</span>${p.vendor} · ${KIND[p.kind]}${badge(p.status)}</div>
+    <h3>${p.title}${elig(p)}</h3><div class="val num">${p.value}</div>
+    <div class="meta">${p.tags.map(t=>`<span>${t}</span>`).join("")}${p.cn?"<span>🇨🇳 国内可用</span>":""}${p.card?"":"<span>💳 无需信用卡</span>"}${dl}</div>
+    <div class="fresh num"><span>${p.status==='expired'?'⚫ 已于 '+p.endedAt+' 失效':'✓ '+verified(p)+'验证'}</span><span>👍 ${p.confirm}</span></div></article>`;
+}
+function qs(){ return new URLSearchParams({aud:st.aud||"",kind:[...st.kind].join(","),cn:+st.cn,card:+st.card}).toString(); }
+function render(){
+  let L = P.filter(p => (st.expired || p.status!=="expired")
+    && (!st.aud || p.aud.includes(st.aud) || (st.aud!=="event" && p.aud.includes("all") && !["hackathon","meetup"].includes(p.kind)))
+    && (!st.kind.size || st.kind.has(p.kind)) && (!st.cn || p.cn) && (!st.card || !p.card));
+  const by = { new:(a,b)=>b.added.localeCompare(a.added), value:(a,b)=>b.usd-a.usd, confirm:(a,b)=>b.confirm-a.confirm,
+               deadline:(a,b)=>(a.deadline||a.date||"9999").localeCompare(b.deadline||b.date||"9999") };
+  L.sort(by[st.sort]);
+  grid.innerHTML = L.map(card).join("") || `<p style="color:var(--muted)">没有结果，试试去掉「无需信用卡」。</p>`;
+  count.textContent = `${L.length} 条结果`;
+}
+function side(){
+  ending.innerHTML = P.filter(p=>p.deadline).map(p=>`<li><a href="#" onclick="openD(${p.id});return false">${p.title}</a><span class="cd num">${days(p.deadline)} 天</span></li>`).join("");
+  events.innerHTML = P.filter(p=>p.date).map(p=>{const d=new Date(p.date);return `<div class="ev"><div class="date num">${d.getDate()}<small>${d.getMonth()+1}月</small></div><div><b>${p.title}</b><br><span style="color:var(--muted);font-size:12px">${p.tags.join(" · ")} · ${p.value}</span></div></div>`}).join("");
+  expired.innerHTML = P.filter(p=>p.status==="expired").map(p=>`<li><span class="x">${p.title}</span><span style="color:var(--muted);font-size:12px">${p.endedAt}</span></li>`).join("");
+}
+function openD(id){
+  const p = P.find(x=>x.id===id);
+  const alts = P.filter(x=>x.id!==p.id && x.status!=="expired" && x.aud.some(a=>p.aud.includes(a)) && x.kind===p.kind).slice(0,3);
+  const rules = p.rules ? p.rules.map(([r,v,s,g])=>`<div class="rule">${s==="ok"?"✅":s==="near"?"🟠":"⬜"} ${r} <span style="color:var(--muted)">· 你：${st.login?v:"登录后计算"}</span> ${st.login&&g?`<b class="s-ending">${g}</b>`:""}</div>`).join("")
+            : `<div class="rule">👤 ${p.aud.map(a=>({oss:"OSS 维护者",student:"学生",startup:"创业公司",all:"所有人",event:"参赛者"})[a]).join(" / ")}</div>`;
+  dIn.innerHTML = `
+   <div style="display:flex;justify-content:space-between;color:var(--muted)"><span>${p.vendor} › ${KIND[p.kind]}</span><a href="#" onclick="closeD();return false">✕</a></div>
+   ${p.status==="expired"?`<blockquote style="border-color:var(--expired)">⚫ 已于 ${p.endedAt} 失效。下面是仍然有效的替代福利。</blockquote>`:""}
+   ${p.status==="suspect"?`<blockquote style="border-color:var(--suspect)">🟡 有用户反馈信息可能有变，系统正在复核（通常 24 小时内完成）。</blockquote>`:""}
+   <h2 style="margin:8px 0 4px">${p.title} ${badge(p.status)}</h2>
+   <div class="d-grid"><div>
+     <div class="sec">资格</div>${rules}
+     <div class="sec">怎么领</div><ol style="margin:4px 0;padding-left:18px;font-size:13px"><li>打开官方申请页，登录账号</li><li>按要求填写项目或身份信息</li><li>等待审核（通常 1–2 周）</li></ol>
+     <div class="sec">原文证据</div><blockquote>“${p.quote?p.quote[0]:p.value}” — <u>${p.quote?p.quote[1]:"官方页面"}</u> ↗</blockquote>
+     <div class="sec">变更历史 <span style="font-weight:400;color:var(--muted);font-size:12px">v${p.ver}</span></div>
+     <div class="tl">${(p.hist||[[p.added,"首次收录"]]).map(([d,t])=>`<div><span class="num" style="color:var(--muted)">${d}</span>  ${t}</div>`).join("")}</div>
+     <div class="sec">${p.status==="expired"?"替代福利":"相似福利"}</div><div class="grid">${alts.map(card).join("")||'<span style="color:var(--muted)">暂无</span>'}</div>
+   </div><div>
+     <div class="kv"><div><span>价值</span><b class="num">${p.value}</b></div><div><span>截止</span><span class="num">${p.deadline||p.date||"未公布"}</span></div>
+       <div><span>地区</span><span>${p.cn?"🇨🇳 国内可用":"🌍 海外"}</span></div><div><span>信用卡</span><span>${p.card?"需要":"不需要"}</span></div>
+       <button class="btn pri" style="width:100%;margin-top:8px" ${p.status==="expired"?"disabled":""} onclick="go()">前往官方申请 ↗</button>
+       <button class="btn" style="width:100%;margin-top:6px" onclick="toast('已收藏，失效 / 变更 / 截止前会提醒你')">☆ 收藏 + 提醒</button></div>
+     <div class="sec">保鲜</div><div style="font-size:13px;color:var(--muted)">✓ ${verified(p)} 自动巡检<br>👍 ${p.confirm} 人确认可用</div>
+     <div class="sec">还能用吗？</div><div class="sig">
+       <button class="btn" onclick="toast('感谢！已记录「刚领到」')">✅ 能</button>
+       <button class="btn" onclick="toast('已提交，加权达到阈值后将转为「待确认」并插队复核')">❌ 不能</button>
+       <button class="btn" onclick="toast('请选择变化的字段…（原型）')">⚠️ 变了</button></div>
+   </div></div>`;
+  drawer.classList.add("open"); mask.classList.add("open");
+}
+function closeD(){ drawer.classList.remove("open"); mask.classList.remove("open"); }
+function go(){ toast("已在新标签页打开官方页面 · 3 秒后会问：领到了吗？"); }
+function toast(t){ const el=document.getElementById("toast"); el.textContent=t; el.style.display="block"; clearTimeout(el._t); el._t=setTimeout(()=>el.style.display="none",2600); }
+mask.onclick = closeD; document.onkeydown = e => e.key==="Escape" && closeD();
+persona.onclick = e => { const c=e.target.closest(".chip"); if(!c) return; st.aud = st.aud===c.dataset.aud?null:c.dataset.aud;
+  persona.querySelectorAll(".chip").forEach(x=>x.classList.toggle("on",x.dataset.aud===st.aud)); render(); };
+filters.onchange = e => { const t=e.target; if(t.dataset.f==="kind") t.checked?st.kind.add(t.value):st.kind.delete(t.value);
+  st.cn=fCn.checked; st.card=fCard.checked; st.expired=fExpired.checked; render(); };
+sort.onchange = e => { st.sort=e.target.value; render(); };
+login.onclick = () => { st.login=!st.login; login.textContent = st.login?"@you · 已连接":"GitHub 登录"; render(); toast(st.login?"已连接 GitHub：最高 star 4,180 · 最近提交 2 天前":"已退出"); };
+render(); side();
+</script>
+</body>
+</html>

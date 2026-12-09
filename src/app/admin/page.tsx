@@ -1,0 +1,105 @@
+import Link from "next/link";
+import { adminEnabled, isAdmin } from "@/lib/identity";
+import { sql } from "@/lib/db";
+import { displayKinds, displayStatuses, sourceTypes } from "@/lib/model";
+import type { Candidate, Proposal, Source } from "@/lib/workflow";
+import { Empty, moment } from "@/components/ui";
+import { adminLogin, adminLogout, disableSource, reviewCandidate, reviewProposal, saveSource } from "./actions";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "运营审核台", robots: { index: false } };
+const types = { html_watch: "官方页面", rss: "RSS / Atom", ics: "ICS 日历", github_repo: "GitHub Markdown 清单" };
+const messages: Record<string, string> = {
+  saved: "保存成功。", invalid: "请求无效，请检查字段。", login: "密码有误。", limited: "尝试过于频繁，请稍后再试。",
+  stale: "这条记录已更新。请刷新并核对当前版本，旧提议可以忽略。",
+  duplicate: "发布地址或官方链接已存在。填入已有条目的 URL 短名后选择合并。",
+  reason: "请填写驳回原因。", json: "JSON 格式有误。",
+};
+
+function SourceForm({ source }: { source?: Source }) {
+  return <form className="stacked-form" action={saveSource}>
+    <div className="field-pair"><label>来源 ID<input name="id" required defaultValue={source?.id} readOnly={Boolean(source)}/></label>
+      <label>显示名称<input name="name" required defaultValue={source?.name}/></label></div>
+    <label>来源链接<input type="url" name="url" required defaultValue={source?.url}/></label>
+    <div className="field-pair"><label>抓取方式<select name="type" defaultValue={source?.type}>{sourceTypes.map((key) =>
+      <option key={key} value={key}>{types[key]}</option>)}</select></label>
+    <label>预设福利类型<select name="kind" defaultValue={source?.kind ?? ""}><option value="">未指定</option>{Object.entries(displayKinds).map(([key,value]) =>
+      <option key={key} value={key}>{value}</option>)}</select></label></div>
+    <div className="field-pair"><label>预设厂商<input name="vendor" defaultValue={source?.vendor ?? ""}/></label>
+      <label>间隔（分钟）<input name="interval" type="number" min={15} max={43200} defaultValue={source?.interval_minutes ?? 360} required/></label>
+      <label>信任度<input name="trust" type="number" min={1} max={5} defaultValue={source?.trust ?? 3} required/></label></div>
+    <label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={source?.enabled ?? true}/>启用</label>
+    <button className="button primary">保存来源</button>
+  </form>;
+}
+
+export default async function Admin({ searchParams }: { searchParams: Promise<{ result?: string; tab?: string }> }) {
+  const { result, tab } = await searchParams;
+  const notice = result ? messages[result] ?? result : null;
+  if (!await isAdmin()) return <div className="wrap content-page narrow"><div className="page-heading"><h1>运营审核台</h1></div>
+    <div className="panel">{adminEnabled() ? <form className="stacked-form" action={adminLogin}>
+      <label>审核密码<input type="password" name="password" required autoComplete="current-password"/></label>
+      {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
+      <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
+
+  const active = ["proposals", "sources"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources] = await Promise.all([
+    sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
+      where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
+    sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
+      `select q.*, p.data->>'title' as title, p.data, p.version, p.status, s.body from proposals q join perks p using(slug)
+        left join snapshots s on s.id=q.snapshot_id where q.state='pending'
+        order by (p.status='suspect') desc, p.reports desc, q.created_at desc limit 30`,
+    sql<Source[]>`select * from sources order by name`,
+  ]);
+  const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
+  return <div className="wrap content-page">
+    <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
+      <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
+    {notice && <div role="status" className="notice">{notice}</div>}
+    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length]].map(([key, label, count]) =>
+      <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
+    {active === "candidates" && <div className="admin-list">
+      {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
+      {candidates.map((c) => {
+        const template = { title: c.title ?? "", vendor: "", kind: "program", summary: "", audiences: ["everyone"], region: "unknown",
+          officialUrl: c.url, applyUrl: c.url, steps: [], tags: [], evidence: [{ field: "official", quote: "", url: c.url }], ...c.extracted };
+        return <details className="panel" key={c.id}><summary>{c.title || new URL(c.url).hostname}<small>{c.source_id ?? "用户投稿"} · {moment(c.created_at)}</small></summary>
+          <div className="review-grid"><div><h3>原始资料</h3><a href={c.url} target="_blank" rel="noopener noreferrer">{c.url}</a>
+            {c.notes && <p>{c.notes}</p>}{c.prefill_error && <p>预填失败：{c.prefill_error}</p>}{c.match_slug && <p>疑似重复：<Link href={`/p/${c.match_slug}`}>{c.match_slug}</Link></p>}
+            {c.body && <pre className="snapshot">{c.body.slice(0, 18000)}</pre>}</div>
+          <form action={reviewCandidate.bind(null, c.id)} className="stacked-form">
+            <label>福利字段与原文证据<textarea name="payload" rows={15} defaultValue={JSON.stringify(template, null, 2)} spellCheck={false}/></label>
+            <div className="field-pair"><label>URL 短名<input name="slug" defaultValue={c.match_slug ?? ""} placeholder="留空从标题生成"/></label>
+              <label>状态<select name="status" defaultValue="active">{states.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
+            <label>审核说明<input name="note" placeholder="驳回时必填"/></label>
+            <div className="button-group"><button className="button primary" name="decision" value="publish">通过并发布</button>
+              <button className="button quiet" name="decision" value="merge">合并更新</button><button className="button quiet" name="decision" value="reject">驳回</button></div>
+          </form></div></details>;
+      })}
+    </div>}
+    {active === "proposals" && <div className="admin-list">
+      {!proposals.length && <Empty>暂时没有待复核的变更。</Empty>}
+      {proposals.map((q) => <details className="panel" key={q.id}><summary>{q.title}<small>{q.reason}</small></summary>
+        <div className="review-grid"><div><h3>当前版本与巡检结果</h3><Link href={`/p/${q.slug}`}>查看条目</Link>
+          <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
+          {Object.keys(q.patch).length > 0 && <dl className="diff">{Object.entries(q.patch).filter(([key]) => key !== "evidence").map(([key, value]) =>
+            <div key={key}><dt>{key}</dt><dd>{JSON.stringify(q.data[key])} → {JSON.stringify(value)}</dd></div>)}</dl>}
+          {q.body && <pre className="snapshot">{q.body.slice(0, 18000)}</pre>}</div>
+          <form className="stacked-form" action={reviewProposal.bind(null, q.id)}>
+            <label>修订字段<textarea name="patch" rows={9} defaultValue={JSON.stringify(q.patch, null, 2)} spellCheck={false}/></label>
+            <label>复核后状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>
+              {states.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            <label>复核说明<input name="note"/></label><div className="button-group">
+              <button className="button primary" name="decision" value="accept" disabled={q.version !== q.base_version}>接受变更</button>
+              <button className="button quiet" name="decision" value="dismiss">忽略</button></div>
+          </form></div></details>)}
+    </div>}
+    {active === "sources" && <div className="admin-list"><details className="panel"><summary>添加来源</summary><SourceForm/></details>
+      {sources.map((source) => <details className="panel" key={source.id}><summary>{source.name}<small>{source.fail_streak >= 3 ? `异常 · 连续失败 ${source.fail_streak} 次` :
+        source.enabled ? source.last_ok_at ? `最近成功 ${moment(source.last_ok_at)}` : "等待抓取" : "已停用"}</small></summary>
+        {source.last_error && <p role="status">{source.last_error}</p>}<SourceForm source={source}/>
+        {source.enabled && <form action={disableSource.bind(null, source.id)}><button className="button quiet">停用来源</button></form>}</details>)}
+    </div>}
+  </div>;
+}

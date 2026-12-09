@@ -1,0 +1,138 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { publishPerk, slugKey } from "@/lib/catalog";
+import { sql, rateLimit } from "@/lib/db";
+import { clientRateKey, enableAdmin, isAdmin } from "@/lib/identity";
+import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, type Perk, type Status } from "@/lib/model";
+import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
+
+function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
+async function requireAdmin() { if (!await isAdmin()) redirect("/admin"); }
+const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
+
+export async function adminLogin(form: FormData) {
+  if (!await rateLimit(await clientRateKey("admin", "local"), 10, 600)) adminResult("limited");
+  if (!await enableAdmin(text(form, "password").slice(0, 500))) adminResult("login");
+  redirect("/admin");
+}
+export async function adminLogout() {
+  (await cookies()).delete("xf_admin");
+  redirect("/admin");
+}
+
+const reviewedStates = ["active", "upcoming", "suspect", "paused", "expired"] as const;
+
+export async function reviewCandidate(id: string, form: FormData) {
+  await requireAdmin();
+  if (!z.uuid().safeParse(id).success) adminResult("invalid");
+  const decision = text(form, "decision");
+  const note = text(form, "note").slice(0, 300);
+  let slug = slugKey(text(form, "slug"));
+  let parsed: unknown;
+  if (decision !== "reject") {
+    try { parsed = JSON.parse(text(form, "payload")); } catch { adminResult("json"); }
+  }
+  const state = z.enum(reviewedStates).safeParse(text(form, "status"));
+  try {
+    await sql.begin(async (tx) => {
+      const [candidate] = await tx<Candidate[]>`select * from candidates where id=${id} for update`;
+      if (!candidate || candidate.state !== "pending") throw Error("stale");
+      if (decision === "reject") {
+        if (!note) throw Error("reason");
+        await tx`update candidates set state='rejected', decision=${note}, decided_at=now() where id=${id}`;
+        return;
+      }
+      const result = perkSchema.safeParse(parsed);
+      if (!result.success || !state.success || !["publish", "merge"].includes(decision)) {
+        throw Error(result.success ? "invalid" : `字段有误：${result.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
+      }
+      const data = result.data;
+      if (candidate.snapshot_id) {
+        const [snapshot] = await tx<Snapshot[]>`select * from snapshots where id=${candidate.snapshot_id}`;
+        for (const evidence of data.evidence) {
+          if (snapshot && normalizeUrl(snapshot.url) === normalizeUrl(evidence.url) && includesQuote(snapshot.body, evidence.quote)) {
+            evidence.snapshot = snapshot.id;
+          }
+        }
+      }
+      if (!slug) slug = slugKey(data.title) || randomUUID();
+      await tx`select pg_advisory_xact_lock(892661)`;
+      const [existing] = await tx<Perk[]>`select * from perks where slug=${slug} for update`;
+      const [duplicate] = await tx<Perk[]>`select * from perks where official_key=${normalizeUrl(data.officialUrl)} and slug<>${slug} limit 1`;
+      if (duplicate && decision === "publish") throw Error("duplicate");
+      if (decision === "merge" && !existing || decision === "publish" && existing) throw Error("duplicate");
+      await publishPerk(tx, { slug, data, status: state.data, reason: note || (existing ? "人工复核并合并更新" : "首次收录，已人工核对"),
+        actor: "reviewer", verifiedAt: new Date(), existing });
+      await tx`update candidates set state=${existing ? "merged" : "approved"}, published_slug=${slug},
+        decision=${note || null}, decided_at=now() where id=${id}`;
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid";
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || ["duplicate", "stale", "reason"].includes(message) ? message : "invalid");
+  }
+  adminResult("saved");
+}
+
+export async function reviewProposal(id: string, form: FormData) {
+  await requireAdmin();
+  if (!z.uuid().safeParse(id).success) adminResult("invalid");
+  const decision = text(form, "decision");
+  const note = text(form, "note").slice(0, 300);
+  const status = z.enum(reviewedStates).safeParse(text(form, "status"));
+  let fields: unknown;
+  if (decision === "accept" && text(form, "patch")) {
+    try { fields = JSON.parse(text(form, "patch")); } catch { adminResult("json"); }
+  }
+  try {
+    await sql.begin(async (tx) => {
+      const [proposal] = await tx<Proposal[]>`select * from proposals where id=${id} for update`;
+      if (!proposal || proposal.state !== "pending") throw Error("stale");
+      const [perk] = await tx<Perk[]>`select * from perks where slug=${proposal.slug} for update`;
+      if (decision === "accept" && status.success) {
+        if (perk.version !== proposal.base_version) throw Error("stale");
+        if (fields != null && (typeof fields !== "object" || Array.isArray(fields))) throw Error("invalid");
+        const result = perkSchema.safeParse({ ...perk.data, ...(fields ?? proposal.patch) });
+        if (!result.success) throw Error(`字段有误：${result.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
+        await publishPerk(tx, { slug: perk.slug, data: result.data, status: status.data as Status,
+          reason: note || proposal.reason, existing: perk, actor: "reviewer", verifiedAt: new Date() });
+      } else if (decision !== "dismiss") throw Error("invalid");
+      await tx`update proposals set state=${decision === "accept" ? "applied" : "dismissed"},
+        decision=${note || null}, decided_at=now() where id=${id}`;
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid";
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message === "stale" ? message : "invalid");
+  }
+  adminResult("saved");
+}
+
+export async function saveSource(form: FormData) {
+  await requireAdmin();
+  const id = slugKey(text(form, "id"));
+  const url = publicUrl.safeParse(text(form, "url"));
+  const name = text(form, "name").slice(0, 100);
+  const type = z.enum(sourceTypes).safeParse(text(form, "type"));
+  const kind = z.enum(kinds).safeParse(text(form, "kind"));
+  const interval = z.number().int().min(15).max(43200).safeParse(Number(form.get("interval")));
+  const trust = z.number().int().min(1).max(5).safeParse(Number(form.get("trust")));
+  if (!id || !name || !url.success || !type.success || !interval.success || !trust.success) adminResult("invalid");
+  const enabled = form.get("enabled") === "on";
+  await sql`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes,enabled)
+    values (${id},${name},${type.data},${url.data},${text(form,"vendor").slice(0,100) || null},
+      ${kind.success ? kind.data : null},${trust.data},${interval.data},${enabled})
+    on conflict (id) do update set name=excluded.name,type=excluded.type,url=excluded.url,vendor=excluded.vendor,
+      kind=excluded.kind,trust=excluded.trust,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,
+      next_run_at=now(), lease_token=null, lease_until=null,
+      inventory=case when sources.url<>excluded.url or sources.type<>excluded.type then '[]'::jsonb else sources.inventory end`;
+  adminResult("saved");
+}
+
+export async function disableSource(id: string) {
+  await requireAdmin();
+  await sql`update sources set enabled=false, lease_token=null, lease_until=null where id=${id}`;
+  adminResult("saved");
+}
