@@ -102,6 +102,26 @@
 | Hack Canada 2027 | Hack Canada | 免费参赛（2027-01-08 至 10） | [链接](https://hackcanada.org/) |
 | MLH Open Source Week | Major League Hacking | 免费线上活动（2026-12-04 至 10） | [链接](https://ghw.mlh.com/) |
 
+## 标签与搜索
+
+每条福利都会自动生成一组稳定的英文标签，源数据里仍然可以写中文，生成时会统一映射：
+
+| 维度 | 标签示例 | 说明 |
+|---|---|---|
+| 人群 | `oss`、`student`、`startup` | 开源维护者、学生、创业团队 |
+| 类型 | `free-tier`、`credits`、`grant`、`hackathon`、`meetup` | 免费档、额度/抵扣金、资助、活动 |
+| 技术 | `ai`、`llm`、`cloud`、`database`、`vector-db`、`devtool`、`monitoring` | 按产品能力分类 |
+| 地区 | `china`、`global` | 国内可用或全球 |
+
+直接搜索或组合筛选：
+
+- `/perks?q=oss`：所有开源维护者相关福利
+- `/perks?tag=student`：只看学生福利
+- `/perks?tag=ai&region=cn`：国内可用的 AI 福利
+- `/perks?tag=free-tier&card=no`：免费且无需信用卡
+
+标签定义在 `src/lib/tags.ts`，种子数据里的中文标签会自动映射；新增福利时不需要手写英文标签。
+
 ## 还没找到可靠来源的
 
 以下方向有价值，但本轮没有拿到可复核的官方页面，因此没有入库：

@@ -29,7 +29,7 @@ export const perkSchema = z.object({
   startsAt: dateValue.nullish(), endsAt: dateValue.nullish(),
   city: line(80).nullish(), mode: z.enum(["online", "onsite", "hybrid"]).nullish(),
   officialUrl: publicUrl, applyUrl: publicUrl, steps: z.array(line(300)).max(10),
-  tags: z.array(line(40)).max(10), aliases: z.array(line(50)).max(15).default([]),
+  tags: z.array(line(40)).max(16), aliases: z.array(line(50)).max(15).default([]),
   evidence: z.array(evidenceSchema).min(1).max(20)
 }).superRefine((data, ctx) => {
   const evidenceFor = { value: data.value ?? data.valueUsd, eligibility: data.eligibility, deadline: data.deadline,

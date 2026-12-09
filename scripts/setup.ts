@@ -4,7 +4,7 @@ import nextEnv from "@next/env";
 
 nextEnv.loadEnvConfig(process.cwd());
 const { sql } = await import("../src/lib/db");
-const { publishPerk } = await import("../src/lib/catalog");
+const { publishPerk, searchText } = await import("../src/lib/catalog");
 const { reviewedAt, seedData, seeds } = await import("../data/seed");
 
 try {
@@ -12,12 +12,17 @@ try {
   await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(892661)`;
     for (const seed of seeds) {
-      const [exists] = await tx`select slug from perks where slug = ${seed.slug}`;
+      const data = seedData(seed);
+      const [exists] = await tx<{ data: PerkData }[]>`select data from perks where slug = ${seed.slug}`;
       if (!exists) {
-        await publishPerk(tx, { slug: seed.slug, data: seedData(seed), status: seed.status ?? "active",
+        await publishPerk(tx, { slug: seed.slug, data, status: seed.status ?? "active",
           reason: seed.reason ?? "首次收录，已核对官方资料", actor: "seed", verifiedAt: reviewedAt });
+      } else {
+        // 标签属于展示与检索元数据，随种子升级同步，不覆盖人工审核过的其他字段。
+        const merged = { ...exists.data, tags: data.tags };
+        await tx`update perks set data = ${tx.json(merged)}, search_text = ${searchText(merged)}
+          where slug = ${seed.slug}`;
       }
-
     }
     const officialSources = seeds.map((seed) => ({
       id: `official-${seed.slug}`, name: `${seed.title} 官方页面`, type: "html_watch",

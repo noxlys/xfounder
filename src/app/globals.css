@@ -211,3 +211,11 @@ blockquote a { color: var(--muted); font-size: 13px; }
   .event-filters { gap: 8px; }.event-filters label { flex-basis: 40%; }.footer-inner nav { gap: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.card-tags a { background: var(--soft); border-radius: 6px; padding: 2px 7px; font-size: 11px; color: var(--muted); }
+.tag-quick { margin-bottom: 14px; }
+.tag-quick a { display: inline-flex; align-items: center; gap: 4px; }
+.tag-quick a[aria-current="page"] { background: var(--brand); color: #fff; }
+.tag-quick a small { color: inherit; opacity: .7; }
+.tag-row a small { margin-left: 4px; color: var(--muted); font-size: 11px; }

@@ -1,6 +1,7 @@
 import type { PerkData, Status } from "../src/lib/model";
 import { extraSeeds } from "./seed-extra";
 import { extraSeeds2 } from "./seed-extra2";
+import { deriveTags } from "../src/lib/tags";
 
 export type Seed = {
   slug: string; title: string; vendor: string; kind: PerkData["kind"]; url: string; summary: string;
@@ -101,11 +102,14 @@ const baseSeeds: Seed[] = [
 export const seeds: Seed[] = [...baseSeeds, ...extraSeeds, ...extraSeeds2];
 
 export function seedData(seed: Seed): PerkData {
+  const audiences: PerkData["audiences"] = [seed.audience];
+  const region = seed.region ?? "unknown";
   return {
     title: seed.title, vendor: seed.vendor, kind: seed.kind, summary: seed.summary, value: seed.value, valueUsd: seed.valueUsd,
-    audiences: [seed.audience], eligibility: seed.eligibility, region: seed.region ?? "unknown", officialUrl: seed.url, applyUrl: seed.url,
+    audiences, eligibility: seed.eligibility, region, officialUrl: seed.url, applyUrl: seed.url,
     startsAt: seed.startsAt, endsAt: seed.endsAt, mode: seed.mode, city: seed.city,
-    tags: seed.tags, aliases: seed.aliases ?? [],
+    tags: deriveTags({ kind: seed.kind, audiences, region, tags: seed.tags, valueUsd: seed.valueUsd }),
+    aliases: seed.aliases ?? [],
     steps: ["打开官方页面，查看目前开放的申请入口和限制。", "按照提供方的流程申请；以提交时显示的条款为准。"],
     evidence: Object.entries(seed.quotes).map(([field, quote]) => ({
       field: field as PerkData["evidence"][number]["field"], quote, url: seed.url,

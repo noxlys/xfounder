@@ -3,6 +3,7 @@ import {
   availableStatus, closedStatus, day, displayAudiences, displayKinds, effectiveStatus, eventKind, includesQuote,
   normalizeText, normalizeUrl, perkSchema, type Filters, type Perk, type PerkData, type Status,
 } from "./model";
+import { tagName } from "./tags";
 
 export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
 export function readFilters(input: Record<string, string | string[] | undefined> | URLSearchParams): Filters {
@@ -61,7 +62,8 @@ export async function listPerks(filters: Filters = {}, events = false) {
 
 export function searchText(data: PerkData) {
   return normalizeText([data.title, data.vendor, data.summary, data.value, displayKinds[data.kind],
-    data.city, ...data.audiences.map((a) => displayAudiences[a]), ...data.tags, ...data.aliases].join(" "));
+    data.city, ...data.audiences.flatMap((a) => [a, displayAudiences[a]]),
+    ...data.tags.flatMap((tag) => [tag, tagName(tag)]), ...data.aliases].join(" "));
 }
 
 export async function versions(slug?: string) {
@@ -88,7 +90,7 @@ export function changes(before: Record<string, unknown>, after: Record<string, u
 
 export function checkInterval(data: PerkData, stable = 0) {
   const [base, max] = data.kind === "promo" ? [1, 3] : eventKind(data.kind) ? [1, 1]
-    : data.tags.includes("AI API") ? [2, 7] : data.kind === "free_tier" ? [7, 30] : [3, 14];
+    : data.tags.includes("ai-api") || data.tags.includes("ai") ? [2, 7] : data.kind === "free_tier" ? [7, 30] : [3, 14];
   return Math.min(max, base * 1.5 ** stable) * day;
 }
 export const slugKey = (input: string) => input.normalize("NFKC").toLowerCase()

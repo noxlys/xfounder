@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { getIdentity, siteUrl } from "@/lib/identity";
 import { closedStatus, displayAudiences, displayKinds, eventKind } from "@/lib/model";
 import { canApply, moment, PerkCard, since, StatusBadge, VendorMark } from "@/components/ui";
+import { tagName } from "@/lib/tags";
 import { bookmark, feedback } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +82,10 @@ export default async function Detail({ params, searchParams }: Props) {
           <Link key={audience} href={`/perks?aud=${audience}`}>{displayAudiences[audience]}</Link>)}</div>
           <p>{data.eligibility ?? "具体资格与限制请见官方资料。"}</p>
           <a href={data.officialUrl} target="_blank" rel="noopener noreferrer">查看官方资料 <ArrowUpRight size={14} aria-hidden/></a>
+        </section>
+        <section className="panel"><h2>标签</h2><div className="tag-row">{data.tags.map((tag) =>
+          <Link key={tag} href={`/perks?tag=${encodeURIComponent(tag)}`}>{tagName(tag)}<small>{tag}</small></Link>)}</div>
+          <p>点击标签查看同类福利，也可以直接搜索 oss、student、startup、ai 等关键词。</p>
         </section>
         {data.steps.length > 0 && <section className="panel"><h2>领取步骤</h2><ol>{data.steps.map((step, i) => <li key={i}>{step}</li>)}</ol></section>}
         <section className="panel"><h2>原文证据</h2>

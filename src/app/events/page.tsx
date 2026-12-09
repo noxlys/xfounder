@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import { Empty, EventList, shortDate } from "@/components/ui";
 import { listPerks, queryString, readFilters } from "@/lib/catalog";
+import { tagName, tagOptions } from "@/lib/tags";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "活动日历" };
@@ -16,7 +17,7 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
   const adjacent = (difference: number) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + difference, 1)).toISOString().slice(0, 7);
   const [events, all] = await Promise.all([listPerks(filters, true), listPerks({}, true)]);
   const cities = [...new Set(all.flatMap((p) => p.data.city ? [p.data.city] : []))];
-  const tags = [...new Set(all.flatMap((p) => p.data.tags))];
+  const tags = tagOptions(all.flatMap((p) => p.data.tags));
   const view = ["calendar", "city"].includes(filters.view ?? "") ? filters.view : "list";
   const grouped = Object.groupBy(events, (p) => p.data.city ?? "线上");
   return <div className="wrap content-page">
@@ -27,7 +28,7 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
       <label>类型<select name="kind" defaultValue={filters.kind ?? ""}><option value="">全部活动</option><option value="hackathon">黑客松</option><option value="meetup">Meetup</option></select></label>
       <label>城市<select name="city" defaultValue={filters.city ?? ""}><option value="">所有城市</option>{cities.map((city) => <option key={city}>{city}</option>)}</select></label>
       <label>形式<select name="mode" defaultValue={filters.mode ?? ""}><option value="">不限</option><option value="online">线上</option><option value="onsite">线下</option><option value="hybrid">混合</option></select></label>
-      <label>主题<select name="tag" defaultValue={filters.tag ?? ""}><option value="">所有主题</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}</select></label>
+      <label>主题<select name="tag" defaultValue={filters.tag ?? ""}><option value="">所有主题</option>{tags.map((tag) => <option key={tag} value={tag}>{tagName(tag)} · {tag}</option>)}</select></label>
       <button className="button primary">筛选</button>
     </form>
     <nav className="tabs" aria-label="活动视图">{[["list", "列表"], ["calendar", "日历"], ["city", "城市"]].map(([key, label]) =>

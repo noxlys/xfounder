@@ -6,6 +6,7 @@ import {
 import {
   availableStatus, closedStatus, day, displayAudiences, displayKinds, displayStatuses, type Perk, type Status,
 } from "@/lib/model";
+import { tagName } from "@/lib/tags";
 
 export const moment = (date: Date | string) => new Intl.DateTimeFormat("zh-CN", {
   year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Shanghai",
@@ -32,8 +33,8 @@ export function StatusBadge({ status }: { status: Status }) {
 export function VendorMark({ perk }: { perk: Perk }) {
   const kind = perk.data.kind;
   const domain = new URL(perk.data.officialUrl).hostname;
-  const icon = domain.includes("github") ? Code2 : perk.data.tags.includes("数据库") ? Database
-    : perk.data.tags.includes("AI API") ? Sparkles : perk.data.tags.includes("云服务") ? Cloud
+  const icon = domain.includes("github") ? Code2 : perk.data.tags.includes("database") ? Database
+    : perk.data.tags.includes("ai") ? Sparkles : perk.data.tags.includes("cloud") ? Cloud
     : kind === "hackathon" || kind === "meetup" ? CalendarDays : Gift;
   const Icon = icon;
   const colors: Record<string, string> = { GitHub: "ink", Cloudflare: "orange", AWS: "amber", Docker: "blue",
@@ -50,6 +51,8 @@ export function PerkCard({ perk }: { perk: Perk }) {
       <h3><Link className="card-link" href={`/p/${perk.slug}`}>{data.title}<ArrowUpRight size={15} aria-hidden /></Link></h3>
       <p className="card-description">{data.summary}</p>
       {data.value && <p className="perk-value">{data.value}</p>}
+      <div className="card-tags">{data.tags.filter((tag) => !["free-tier", "credits"].includes(tag)).slice(0, 3).map((tag) =>
+        <Link key={tag} href={`/perks?tag=${encodeURIComponent(tag)}`}>{tagName(tag)}</Link>)}</div>
     </div>
     <div className="card-foot">
       <span><CircleCheck size={13} aria-hidden /> {since(perk.verified_at)}</span>
@@ -74,7 +77,7 @@ export const quickFilters = [
   { icon: Code2, label: "开源维护者", href: "/perks?aud=oss_maintainer" },
   { icon: GraduationCap, label: "学生", href: "/perks?aud=student" },
   { icon: Rocket, label: "创业团队", href: "/perks?aud=startup" },
-  { icon: Sparkles, label: "AI 额度", href: "/perks?tag=AI+API" },
+  { icon: Sparkles, label: "AI 额度", href: "/perks?tag=ai" },
   { icon: CalendarDays, label: "找黑客松", href: "/events?kind=hackathon" },
 ];
 

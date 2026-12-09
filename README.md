@@ -4,7 +4,7 @@
 
 Created in [T3 Code](https://t3.codes).
 
-开发者福利雷达：开源计划、AI Token、云 Credits、黑客松、Meetup 一站聚合，并持续保鲜。
+开发者福利雷达：开源计划、AI Token、云 Credits、黑客松、Meetup 一站聚合，并持续保鲜。支持按 `oss`、`student`、`startup`、`ai`、`china` 等标签直接搜索。
 
 设计文档见 [docs/](docs/README.md)。
 
