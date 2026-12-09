@@ -1,15 +1,16 @@
 import type { PerkData, Status } from "../src/lib/model";
+import { extraSeeds } from "./seed-extra";
 
-type Seed = {
+export type Seed = {
   slug: string; title: string; vendor: string; kind: PerkData["kind"]; url: string; summary: string;
   value?: string; valueUsd?: number; eligibility?: string;
   audience: PerkData["audiences"][number]; tags: string[]; aliases?: string[];
   status?: Status; reason?: string; quotes: Partial<Record<PerkData["evidence"][number]["field"], string>>;
-  startsAt?: string; endsAt?: string; mode?: PerkData["mode"]; city?: string;
+  startsAt?: string; endsAt?: string; mode?: PerkData["mode"]; city?: string; region?: PerkData["region"];
 };
 
 export const reviewedAt = new Date("2026-12-09T02:30:00Z");
-export const seeds: Seed[] = [
+const baseSeeds: Seed[] = [
   {
     slug: "github-student-developer-pack", title: "GitHub Student Developer Pack", vendor: "GitHub",
     kind: "program", url: "https://education.github.com/pack", audience: "student",
@@ -96,10 +97,12 @@ export const seeds: Seed[] = [
   },
 ];
 
+export const seeds: Seed[] = [...baseSeeds, ...extraSeeds];
+
 export function seedData(seed: Seed): PerkData {
   return {
     title: seed.title, vendor: seed.vendor, kind: seed.kind, summary: seed.summary, value: seed.value, valueUsd: seed.valueUsd,
-    audiences: [seed.audience], eligibility: seed.eligibility, region: "unknown", officialUrl: seed.url, applyUrl: seed.url,
+    audiences: [seed.audience], eligibility: seed.eligibility, region: seed.region ?? "unknown", officialUrl: seed.url, applyUrl: seed.url,
     startsAt: seed.startsAt, endsAt: seed.endsAt, mode: seed.mode, city: seed.city,
     tags: seed.tags, aliases: seed.aliases ?? [],
     steps: ["打开官方页面，查看目前开放的申请入口和限制。", "按照提供方的流程申请；以提交时显示的条款为准。"],
