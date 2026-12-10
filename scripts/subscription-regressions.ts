@@ -18,7 +18,11 @@ const realNow = Date.now;
 try {
   await admin.unsafe(`create schema ${schema}`);
   await scoped.unsafe(await readFile("data/schema.sql", "utf8"));
-  const { publishPerk, queryString, readFilters } = await import("../src/lib/catalog");
+  process.env.AUTH_SECRET = "subscription-regression-secret-000000000000000000000000000000000000";
+  process.env.SITE_URL = "http://localhost:3000";
+  const { digestPerks, listPerks, publishPerk, queryString, readFilters } = await import("../src/lib/catalog");
+  const { POST: subscriptionPost } = await import("../src/app/api/subscriptions/route");
+  const { signedToken } = await import("../src/lib/identity");
   const { seedData, seeds } = await import("../data/seed");
   const { applyTimeRules } = await import("./jobs");
   const { GET: rss } = await import("../src/app/rss/route");
@@ -39,6 +43,8 @@ try {
     for (const [slug, data, status] of [
       ["remind-active", timed, "active"], ["remind-expired", timed, "expired"],
       ["rss-hidden", { ...base, tags: ["other"], audiences: ["startup"] }, "active"],
+      ["digest-matching", { ...timed, title: "Digest City Match", city: "Shanghai", tags: ["digest-test"], audiences: ["student"] }, "active"],
+      ["digest-hidden", { ...timed, title: "Digest City Mismatch", city: "Beijing", tags: ["startup"], audiences: ["startup"] }, "active"],
       ["rss-archived", timed, "archived"],
     ] as const) await publishPerk(tx, { slug, data: { ...data, audiences: [...data.audiences], tags: [...data.tags] }, status, actor: "reviewer", reason: "Fixture" });
     await tx`insert into bookmarks (identity,slug,claimed,remind) values
@@ -73,10 +79,29 @@ try {
   assert.equal(Date.parse(channel.item.find((i: { link: string }) => i.link.endsWith("/remind-active")).pubDate),
     Math.floor(current.updated_at.getTime() / 1000) * 1000);
 
+  const cityFilter = readFilters(new URLSearchParams("tag=digest-test&aud=student&city=Shanghai"));
+  const matching = await listPerks(cityFilter);
+  assert.deepEqual(matching.map((perk) => perk.slug), ["digest-matching"]);
+  assert.deepEqual(digestPerks(matching, new Date(now - day), now).map((perk) => perk.slug), ["digest-matching"]);
+  const old = matching.map((perk) => ({ ...perk, created_at: new Date(now - 3 * day), updated_at: new Date(now - 2 * day) }));
+  assert.equal(digestPerks(old, new Date(now - day), now).length, 0);
+  const updated = matching.map((perk) => ({ ...perk, created_at: new Date(now - 30 * day), updated_at: new Date(now - 1000) }));
+  assert.equal(digestPerks(updated, new Date(now - day), now).length, 1);
+
+  const [subscription] = await scoped<{ id: string }[]>`insert into subscriptions (email,filters,confirmed_at)
+    values ('fixture@example.invalid',${scoped.json(cityFilter)},now()) returning id`;
+  const unsubscribeForm = new URLSearchParams({ id: subscription.id, action: "unsubscribe",
+    token: signedToken(subscription.id, "unsubscribe") });
+  const unsubscribe = await subscriptionPost(new Request("http://localhost/api/subscriptions", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: unsubscribeForm,
+  }));
+  assert.equal(unsubscribe.status, 303);
+  assert.equal((await scoped`select id from subscriptions where id=${subscription.id}`).length, 0);
+
   Date.now = () => now + 3 * day;
   await applyTimeRules();
   assert.equal((await scoped`select id from notices where event_key like 'deadline:%'`).length, 2);
-  console.log("PASS subscriptions: reminder preferences, claimed/expired exclusions, 3-day and 1-day deduplication; stable filtered RSS, XML, dates, links, status, archive exclusion");
+  console.log("PASS subscriptions: reminder windows/deduplication; stable filtered RSS; weekly tag/audience/city filters; new/updated-only digest selection");
 } finally {
   Date.now = realNow;
   await scoped.end();
