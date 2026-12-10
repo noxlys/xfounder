@@ -25,6 +25,21 @@
     "expectedSlugs": ["aws-activate"]
   },
   {
+    "name": "阿里云百炼中文名称",
+    "query": "阿里云百炼",
+    "expectedSlugs": ["aliyun-bailian-new-user-quota"]
+  },
+  {
+    "name": "Bailian 英文别名",
+    "query": "Bailian",
+    "expectedSlugs": ["aliyun-bailian-new-user-quota"]
+  },
+  {
+    "name": "DashScope 产品别名",
+    "query": "DashScope",
+    "expectedSlugs": ["aliyun-bailian-new-user-quota"]
+  },
+  {
     "name": "无结果",
     "query": "zzzxFounderNoSuchPerk",
     "expectedSlugs": [],

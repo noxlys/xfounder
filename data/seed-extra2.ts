@@ -3,6 +3,18 @@ import type { Seed } from "./seed";
 // 第三批收录：基础设施、开发工具、AI 媒体与国内云厂商的免费额度。
 export const extraSeeds2: Seed[] = [
   {
+    slug: "aliyun-bailian-new-user-quota", title: "阿里云百炼新人免费额度", vendor: "阿里云百炼", kind: "promo",
+    url: "https://help.aliyun.com/zh/model-studio/new-free-quota", audience: "everyone", region: "cn",
+    summary: "首次开通百炼后，各模型会自动获得独立的新人免费额度；仅北京地域模型适用，额度通常 90 天后失效。",
+    value: "各模型独立新人免费 Token 额度", eligibility: "首次开通阿里云百炼，并完成阿里云实名认证；仅华北 2（北京）地域模型有免费额度。",
+    tags: ["云服务", "AI API", "LLM", "国内"], aliases: ["Bailian", "DashScope", "Alibaba Cloud Model Studio", "阿里云模型服务"],
+    quotes: {
+      official: "当您首次开通阿里云百炼时，平台会自动为您发放各模型的新人专属免费额度。",
+      value: "每个模型均有独立的免费额度（通常为 100 万 Token）",
+      eligibility: "开通阿里云百炼需先完成实名认证，未完成实名认证不发放免费额度。",
+    },
+  },
+  {
     slug: "linode-promo-credit", title: "Akamai/Linode $100 额度", vendor: "Akamai", kind: "promo",
     url: "https://www.linode.com/pricing/", audience: "everyone",
     summary: "新账户常见的 $100 促销额度，可在 60 天内抵扣 Linode 云主机与相关服务。",
