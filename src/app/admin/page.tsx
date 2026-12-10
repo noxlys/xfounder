@@ -14,6 +14,7 @@ const messages: Record<string, string> = {
   stale: "这条记录已更新。请刷新并核对当前版本，旧提议可以忽略。",
   duplicate: "发布地址或官方链接已存在。填入已有条目的 URL 短名后选择合并。",
   reason: "请填写驳回原因。", json: "JSON 格式有误。",
+  "unsafe-link": "发现未信任的外部链接。请使用同域链接，或将经过核验的域名加入 ALLOWED_EXTERNAL_DOMAINS。",
 };
 
 function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ field: string; quote: string }> }) {

@@ -63,7 +63,8 @@ export default async function Detail({ params, searchParams }: Props) {
       <aside className="detail-aside">
         <div className="panel claim-panel"><div className="field-title">福利价值</div><h2>{data.value ?? "以官方页面为准"}</h2>
           <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          {canApply(perk) && <a className="button primary" href={data.applyUrl} target="_blank" rel="noopener noreferrer">前往官方申请<ExternalLink size={16} aria-hidden/></a>}
+          {canApply(perk) && <a className="button primary" href={data.applyUrl} target="_blank" rel="noopener noreferrer">
+            前往官方申请 · {new URL(data.applyUrl).hostname}<ExternalLink size={16} aria-hidden/></a>}
           <div className="button-group"><form action={bookmark.bind(null, slug, "toggle", "detail")}><button className="button quiet"><Bookmark size={16} aria-hidden/>{saved ? "取消收藏" : "收藏福利"}</button></form>
             {saved && <form action={bookmark.bind(null, slug, "claim", "detail")}><button className="button quiet">{saved.claimed ? "取消已领取" : "标记已领取"}</button></form>}</div>
           {event && <Link className="button quiet" href={`/calendar.ics?slug=${encodeURIComponent(slug)}`}><CalendarDays size={16} aria-hidden/>导出活动</Link>}

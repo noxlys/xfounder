@@ -1,0 +1,33 @@
+[
+  {
+    "name": "中文厂商与资格",
+    "query": "GitHub 学生",
+    "expectedSlugs": ["github-student-developer-pack"]
+  },
+  {
+    "name": "英文标题与人群",
+    "query": "GitHub student",
+    "expectedSlugs": ["github-student-developer-pack"]
+  },
+  {
+    "name": "英文错拼容错",
+    "query": "cloudflre",
+    "expectedSlugs": ["cloudflare-free", "cloudflare-r2-free", "cloudflare-workers-free"]
+  },
+  {
+    "name": "厂商别名",
+    "query": "Groq Cloud",
+    "expectedSlugs": ["groqcloud-free"]
+  },
+  {
+    "name": "中文别名",
+    "query": "亚马逊云",
+    "expectedSlugs": ["aws-activate"]
+  },
+  {
+    "name": "无结果",
+    "query": "zzzxFounderNoSuchPerk",
+    "expectedSlugs": [],
+    "expectEmpty": true
+  }
+]

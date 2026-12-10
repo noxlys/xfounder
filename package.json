@@ -12,6 +12,8 @@
     "check": "tsc --noEmit",
     "db:setup": "tsx scripts/setup.ts",
     "catalog:report": "tsx scripts/catalog-report.ts",
+    "catalog:duplicates": "tsx scripts/duplicates-report.ts",
+    "search:check": "tsx scripts/search-regressions.ts",
     "worker": "tsx scripts/worker.ts",
     "worker:once": "tsx scripts/worker.ts --once"
   },
