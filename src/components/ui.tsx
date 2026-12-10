@@ -47,7 +47,7 @@ export function PerkCard({ perk }: { perk: Perk }) {
   return <article className={`perk-card ${closedStatus(status) ? "closed" : ""}`}>
     <div className="card-head"><VendorMark perk={perk}/><StatusBadge status={status}/></div>
     <div className="card-content">
-      <div className="card-meta">{data.vendor}<span>·</span>{displayKinds[data.kind]}</div>
+      <div className="card-meta"><Link href={`/vendors/${encodeURIComponent(data.vendor.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100))}`}>{data.vendor}</Link><span>·</span>{displayKinds[data.kind]}</div>
       <h3><Link className="card-link" href={`/p/${perk.slug}`}>{data.title}<ArrowUpRight size={15} aria-hidden /></Link></h3>
       <p className="card-description">{data.summary}</p>
       {data.value && <p className="perk-value">{data.value}</p>}
