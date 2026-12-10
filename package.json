@@ -15,6 +15,7 @@
     "catalog:duplicates": "tsx scripts/duplicates-report.ts",
     "search:check": "tsx scripts/search-regressions.ts",
     "history:check": "tsx scripts/version-history-regressions.ts",
+    "e2e:check": "playwright test --config=playwright.config.ts",
     "pipeline:check": "tsx scripts/pipeline-regressions.ts",
     "a11y:check": "playwright test --config=playwright.config.ts",
     "worker": "tsx scripts/worker.ts",

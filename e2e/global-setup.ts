@@ -1,0 +1,49 @@
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import nextEnv from "@next/env";
+import postgres from "postgres";
+import { seedData, seeds } from "../data/seed";
+
+export default async function globalSetup() {
+  nextEnv.loadEnvConfig(process.cwd());
+  const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? "postgresql://xfounder:xfounder@127.0.0.1:55432/xfounder";
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname)) throw Error("E2E database must be local");
+  const schema = process.env.XFOUNDER_E2E_SCHEMA ?? `xfounder_e2e_${randomUUID().replaceAll("-", "")}`;
+  if (!/^xfounder_e2e_[a-f0-9]{32}$/.test(schema)) throw Error("Invalid isolated E2E schema name");
+  const admin = postgres(url, { onnotice: () => {} });
+  await admin.unsafe(`create schema ${schema}`);
+  await admin.end();
+
+  const sql = postgres(url, { connection: { search_path: `${schema},public` }, onnotice: () => {} });
+  (globalThis as typeof globalThis & { xfounderSql?: ReturnType<typeof postgres> }).xfounderSql = sql;
+  await sql.unsafe(await readFile("data/schema.sql", "utf8"));
+  const seed = seeds[0]!;
+  const data = seedData(seed);
+  const fixtureUrl = "https://fixtures.invalid/benefits/e2e-fixture";
+  data.title = "Isolated E2E fixture benefit";
+  data.vendor = "Fixture vendor";
+  data.officialUrl = fixtureUrl;
+  data.applyUrl = fixtureUrl;
+  const body = Object.values(seed.quotes).join("\n");
+  const [snapshot] = await sql<{ id: number }[]>`insert into snapshots (url,hash,body)
+    values (${fixtureUrl},'e2e-fixture',${body}) returning id`;
+  data.evidence = data.evidence.map((evidence) => ({ ...evidence, url: fixtureUrl, snapshot: snapshot.id }));
+  const candidateUrl = "https://fixtures.invalid/benefits/e2e-review-candidate";
+  const candidateData = { ...data, officialUrl: candidateUrl, applyUrl: candidateUrl,
+    evidence: data.evidence.map((evidence) => ({ ...evidence, url: candidateUrl })) };
+  const [candidateSnapshot] = await sql<{ id: number }[]>`insert into snapshots (url,hash,body)
+    values (${candidateUrl},'e2e-candidate',${body}) returning id`;
+  candidateData.evidence = candidateData.evidence.map((evidence) => ({ ...evidence, snapshot: candidateSnapshot.id }));
+  await sql.begin(async (tx) => {
+    const { publishPerk } = await import("../src/lib/catalog");
+    await publishPerk(tx, { slug: "e2e-fixture-benefit", data, status: "active", reason: "E2E fixture", actor: "reviewer", verifiedAt: new Date() });
+    await tx`insert into candidates (item_key,url,title,state,snapshot_id,extracted,confidence)
+      values ('e2e-review-candidate',${candidateUrl},'E2E publish candidate','pending',${candidateSnapshot.id},${tx.json(candidateData)},1)`;
+  });
+  await sql.end();
+  return async () => {
+    const cleanup = postgres(url, { onnotice: () => {} });
+    await cleanup.unsafe(`drop schema if exists ${schema} cascade`);
+    await cleanup.end();
+  };
+}
