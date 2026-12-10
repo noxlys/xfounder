@@ -74,7 +74,7 @@ export async function correctPerk(slug: string, form: FormData) {
   redirect(`/p/${encodeURIComponent(slug)}?correction=sent#correction`);
 }
 
-export async function bookmark(slug: string, mode: "toggle" | "claim", returnTo: "detail" | "me") {
+export async function bookmark(slug: string, mode: "toggle" | "claim" | "remind", returnTo: "detail" | "me") {
   const viewer = (await getIdentity(true))!;
   await sql.begin(async (tx) => {
     const [perk] = await tx`select slug from perks where slug=${slug} for update`;
@@ -82,6 +82,9 @@ export async function bookmark(slug: string, mode: "toggle" | "claim", returnTo:
     const [current] = await tx<{ claimed: boolean }[]>`select claimed from bookmarks where slug=${slug} and identity=${viewer.key}`;
     if (mode === "toggle" && current) {
       await tx`delete from bookmarks where slug=${slug} and identity=${viewer.key}`;
+    } else if (mode === "remind") {
+      await tx`insert into bookmarks (identity,slug,remind) values (${viewer.key},${slug},false)
+        on conflict (identity,slug) do update set remind=not bookmarks.remind`;
     } else {
       await tx`insert into bookmarks (identity,slug,claimed) values (${viewer.key},${slug},${mode === "claim"})
         on conflict (identity,slug) do update set claimed=not bookmarks.claimed`;

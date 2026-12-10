@@ -29,6 +29,10 @@ npm run db:setup
 `perk_versions` 采用只追加记录。新增、修改、失效与恢复都通过 `publishPerk()` 和当前福利写入同一事务；数据库触发器拒绝 UPDATE/DELETE。恢复演练应使用新建的一次性库，不要试图清空现有历史表。`npm run history:check` 使用本机 Postgres 的随机临时 schema，验证完整状态链、快照关联及防修改保护。
 
 端到端回归运行 `npm run e2e:check`（首次运行需 `npx playwright install chromium`）。Playwright 只接受 `localhost`、`127.0.0.1` 或 `::1` 上的 PostgreSQL；每次运行创建随机 schema，载入合成福利与候选数据，通过连接级 `search_path` 隔离应用，并在结束时删除该 schema。测试先构建生产版本，再启动不可复用的独立服务；使用专用管理员密码和空邮件 API key，不向外发送通知。可以用 `TEST_DATABASE_URL` 指定本机测试实例。
+
+书签的 `remind` 偏好默认开启；用户可在收藏页或福利详情逐条关闭。巡检仅为仍有效且未领取的收藏生成截止提醒，数据库唯一键保证同一福利和身份在每个截止窗口只记录一次。`claimed` 与 `remind` 都保存在身份和福利的联合键下。
+
+上线前运行 `npm run db:setup` 为已有书签添加 `remind` 字段；迁移保留原有的默认提醒行为。运行 `npm run subscriptions:check` 验证到期窗口、状态排除和筛选 RSS，运行 `npm run e2e:check` 验证访客及两个签名登录 fixture 的状态隔离。登录 fixture 使用测试专用密钥本地签发，不访问 GitHub OAuth 或发送邮件。
 `pipeline_metrics` 记录后台数据源流程各阶段的运行结果、耗时和条目数。审核台“数据源”页汇总最近 7 天的阶段趋势和来源健康状态。该表不保存页面正文、投稿内容、错误原文或访问凭证；保留期与运行数据一致，定期备份时一并包含。
 
 发布流水线监控变更前运行 `npm run pipeline:check`。检查脚本要求数据库主机为本地地址，只在随机命名的独立 schema 内建表和写入，结束时删除该 schema；生产数据库连接会被拒绝。阶段运行失败会保留来源原有退避调度，指标写入失败只记到 worker 的通用错误通道，不阻止抓取或审核队列。

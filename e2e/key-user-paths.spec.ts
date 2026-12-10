@@ -7,6 +7,15 @@ test("filter, detail, submission, reviewed publication, and filtered RSS use iso
   await page.getByRole("link", { name: "Isolated E2E fixture benefit" }).click();
   await expect(page).toHaveURL(/\/p\/e2e-fixture-benefit/);
   await expect(page.locator("h1")).toHaveText("Isolated E2E fixture benefit");
+  await page.getByRole("button", { name: "收藏福利" }).click();
+  await expect(page.getByRole("button", { name: "标记已领取" })).toBeVisible();
+  await page.getByRole("button", { name: "标记已领取" }).click();
+  await expect(page.getByRole("button", { name: "取消已领取" })).toBeVisible();
+  await page.getByRole("button", { name: "关闭截止提醒" }).click();
+  await expect(page.getByRole("button", { name: "开启截止提醒" })).toHaveAttribute("aria-pressed", "false");
+  await page.goto("/me");
+  await expect(page.getByRole("button", { name: "取消已领取" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "开启截止提醒" })).toBeVisible();
 
   await page.goto("/submit");
   await page.getByLabel(/官方链接/).fill("https://fixtures.invalid/benefits/submitted-by-e2e");

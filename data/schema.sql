@@ -65,8 +65,10 @@ create table if not exists signals (
 );
 create table if not exists bookmarks (
   identity text not null, slug text not null references perks(slug), claimed boolean not null default false,
+  remind boolean not null default true,
   created_at timestamptz not null default now(), primary key(identity, slug)
 );
+alter table bookmarks add column if not exists remind boolean not null default true;
 create table if not exists notices (
   id bigint generated always as identity primary key, identity text not null, slug text not null references perks(slug),
   event_key text not null, message text not null, created_at timestamptz not null default now(),
