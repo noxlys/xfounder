@@ -16,6 +16,26 @@ const messages: Record<string, string> = {
   reason: "请填写驳回原因。", json: "JSON 格式有误。",
 };
 
+function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ field: string; quote: string }> }) {
+  const visible = body.slice(0, 18000);
+  const ranges = evidence.flatMap((item) => {
+    const quote = item.quote.trim();
+    if (!quote) return [];
+    const start = visible.toLocaleLowerCase().indexOf(quote.toLocaleLowerCase());
+    return start < 0 ? [] : [{ start, end: start + quote.length, field: item.field }];
+  }).sort((a, b) => a.start - b.start || b.end - a.end);
+  const segments: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const [index, range] of ranges.entries()) {
+    if (range.start < cursor) continue;
+    if (range.start > cursor) segments.push(visible.slice(cursor, range.start));
+    segments.push(<mark key={`${range.start}-${index}`} title={`原文证据：${range.field}`}>{visible.slice(range.start, range.end)}</mark>);
+    cursor = range.end;
+  }
+  segments.push(visible.slice(cursor));
+  return <pre className="snapshot">{segments}</pre>;
+}
+
 function SourceForm({ source }: { source?: Source }) {
   return <form className="stacked-form" action={saveSource}>
     <div className="field-pair"><label>来源 ID<input name="id" required defaultValue={source?.id} readOnly={Boolean(source)}/></label>
@@ -56,7 +76,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   return <div className="wrap content-page">
     <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
-    {notice && <div role="status" className="notice">{notice}</div>}
+    {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
+      ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
     <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list">
@@ -67,7 +88,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         return <details className="panel" key={c.id}><summary>{c.title || new URL(c.url).hostname}<small>{c.source_id ?? "用户投稿"} · {moment(c.created_at)}</small></summary>
           <div className="review-grid"><div><h3>原始资料</h3><a href={c.url} target="_blank" rel="noopener noreferrer">{c.url}</a>
             {c.notes && <p>{c.notes}</p>}{c.prefill_error && <p>预填失败：{c.prefill_error}</p>}{c.match_slug && <p>疑似重复：<Link href={`/p/${c.match_slug}`}>{c.match_slug}</Link></p>}
-            {c.body && <pre className="snapshot">{c.body.slice(0, 18000)}</pre>}</div>
+            {c.body && <EvidenceSnapshot body={c.body} evidence={c.extracted.evidence ?? []}/>}</div>
           <form action={reviewCandidate.bind(null, c.id)} className="stacked-form">
             <label>福利字段与原文证据<textarea name="payload" rows={15} defaultValue={JSON.stringify(template, null, 2)} spellCheck={false}/></label>
             <div className="field-pair"><label>URL 短名<input name="slug" defaultValue={c.match_slug ?? ""} placeholder="留空从标题生成"/></label>
@@ -85,7 +106,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
           {Object.keys(q.patch).length > 0 && <dl className="diff">{Object.entries(q.patch).filter(([key]) => key !== "evidence").map(([key, value]) =>
             <div key={key}><dt>{key}</dt><dd>{JSON.stringify(q.data[key])} → {JSON.stringify(value)}</dd></div>)}</dl>}
-          {q.body && <pre className="snapshot">{q.body.slice(0, 18000)}</pre>}</div>
+          {q.body && <EvidenceSnapshot body={q.body} evidence={q.patch.evidence ?? []}/>}</div>
           <form className="stacked-form" action={reviewProposal.bind(null, q.id)}>
             <label>修订字段<textarea name="patch" rows={9} defaultValue={JSON.stringify(q.patch, null, 2)} spellCheck={false}/></label>
             <label>复核后状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>

@@ -7,7 +7,8 @@ import { z } from "zod";
 import { publishPerk, slugKey } from "@/lib/catalog";
 import { sql, rateLimit } from "@/lib/db";
 import { clientRateKey, enableAdmin, isAdmin } from "@/lib/identity";
-import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, type Perk, type Status } from "@/lib/model";
+import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, verificationEvidenceMissing,
+  type Perk, type Status } from "@/lib/model";
 import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
 
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
@@ -59,6 +60,8 @@ export async function reviewCandidate(id: string, form: FormData) {
           }
         }
       }
+      const missingEvidence = verificationEvidenceMissing(data);
+      if (missingEvidence.length) throw Error(`evidence:${missingEvidence.join(",")}`);
       if (!slug) slug = slugKey(data.title) || randomUUID();
       await tx`select pg_advisory_xact_lock(892661)`;
       const [existing] = await tx<Perk[]>`select * from perks where slug=${slug} for update`;
@@ -72,7 +75,8 @@ export async function reviewCandidate(id: string, form: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
-    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || ["duplicate", "stale", "reason"].includes(message) ? message : "invalid");
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message.startsWith("evidence:")
+      || ["duplicate", "stale", "reason"].includes(message) ? message : "invalid");
   }
   adminResult("saved");
 }
@@ -97,6 +101,8 @@ export async function reviewProposal(id: string, form: FormData) {
         if (fields != null && (typeof fields !== "object" || Array.isArray(fields))) throw Error("invalid");
         const result = perkSchema.safeParse({ ...perk.data, ...(fields ?? proposal.patch) });
         if (!result.success) throw Error(`字段有误：${result.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
+        const missingEvidence = verificationEvidenceMissing(result.data);
+        if (missingEvidence.length) throw Error(`evidence:${missingEvidence.join(",")}`);
         await publishPerk(tx, { slug: perk.slug, data: result.data, status: status.data as Status,
           reason: note || proposal.reason, existing: perk, actor: "reviewer", verifiedAt: new Date() });
       } else if (decision !== "dismiss") throw Error("invalid");
@@ -105,7 +111,8 @@ export async function reviewProposal(id: string, form: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
-    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message === "stale" ? message : "invalid");
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message.startsWith("evidence:")
+      || message === "stale" ? message : "invalid");
   }
   adminResult("saved");
 }

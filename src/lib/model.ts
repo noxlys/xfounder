@@ -68,6 +68,20 @@ export const eventKind = (kind: string) => kind === "hackathon" || kind === "mee
 export const closedStatus = (status: Status) => status === "expired" || status === "archived";
 export const availableStatus = (status: Status) => status === "active" || status === "ending_soon";
 
+export function verificationEvidenceMissing(data: PerkData) {
+  const required = [
+    ["official", true],
+    ["value", data.value != null || data.valueUsd != null],
+    ["eligibility", data.eligibility != null],
+    ["deadline", data.deadline != null],
+    ["opensAt", data.opensAt != null],
+    ["startsAt", data.startsAt != null],
+    ["endsAt", data.endsAt != null],
+  ] as const;
+  return required.flatMap(([field, applies]) => applies && !data.evidence.some((item) => item.field === field && item.snapshot)
+    ? [field] : []);
+}
+
 export function effectiveStatus(data: PerkData, stored: Status, now = Date.now()): Status {
   if (closedStatus(stored)) return stored;
   const cutoff = data.deadline ?? data.endsAt ?? (data.kind === "meetup" ? data.startsAt : null);
