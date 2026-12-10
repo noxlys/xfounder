@@ -26,6 +26,8 @@ npm run db:setup
 
 `db:setup` 会同步已维护的种子标签和补齐 schema，不会覆盖已审核福利的其他字段。数据库 schema 发生不兼容变更时，应先补充向前兼容迁移和回滚方案，再发布依赖新结构的应用版本。
 
+`perk_versions` 采用只追加记录。新增、修改、失效与恢复都通过 `publishPerk()` 和当前福利写入同一事务；数据库触发器拒绝 UPDATE/DELETE。恢复演练应使用新建的一次性库，不要试图清空现有历史表。`npm run history:check` 使用本机 Postgres 的随机临时 schema，验证完整状态链、快照关联及防修改保护。
+
 ## 非生产恢复演练
 
 以下命令只针对一次性本地数据库。仓库 Compose 将 Postgres 暴露在本机 `55432` 端口：

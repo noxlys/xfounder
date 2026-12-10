@@ -30,6 +30,14 @@ create table if not exists perk_versions (
   status text not null, reason text not null, actor text not null, diff jsonb not null,
   created_at timestamptz not null default now(), primary key(slug, version)
 );
+create or replace function prevent_perk_version_mutation() returns trigger language plpgsql as $$
+begin
+  raise exception 'perk_versions is append-only';
+end;
+$$;
+drop trigger if exists perk_versions_append_only on perk_versions;
+create trigger perk_versions_append_only before update or delete on perk_versions
+  for each row execute function prevent_perk_version_mutation();
 create table if not exists candidates (
   id uuid primary key default gen_random_uuid(), item_key text not null unique,
   source_id text references sources(id), url text not null, title text, notes text,

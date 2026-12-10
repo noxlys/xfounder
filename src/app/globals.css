@@ -163,7 +163,7 @@ dt { color: var(--muted); }dd { margin: 0; text-align: right; overflow-wrap: any
 .tag-row a { background: var(--soft); border-radius: 8px; padding: 4px 8px; font-size: 13px; }
 blockquote { margin: 10px 0; padding: 9px 12px; border-left: 3px solid #e08087; background: var(--soft); overflow-wrap: anywhere; }
 blockquote a { color: var(--muted); font-size: 13px; }
-.timeline { list-style: none; margin: 0; padding: 0; }.timeline li { display: flex; align-items: start; gap: 11px; padding: 11px 0; border-top: 1px solid var(--line); }
+.timeline { list-style: none; margin: 0; padding: 0; }.timeline > li { display: flex; align-items: start; gap: 11px; padding: 11px 0; border-top: 1px solid var(--line); }
 .timeline time { white-space: nowrap; color: var(--muted); font-size: 13px; }.timeline small { display: block; }.timeline .status { margin-left: auto; }
 .recommendations { margin-top: 24px; }.recommendations h2 { margin-bottom: 12px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0; border-bottom: 1px solid var(--line); }
