@@ -41,15 +41,16 @@ export default async function Detail({ params, searchParams }: Props) {
     "@context": "https://schema.org", "@type": "Event", name: data.title, description: data.summary,
     ...(data.startsAt ? { startDate: data.startsAt } : {}),
     ...(data.endsAt ? { endDate: data.endsAt } : {}),
-    url: `${siteUrl()}/p/${slug}`, eventStatus: closedStatus(status)
-      ? "https://schema.org/EventCancelled" : "https://schema.org/EventScheduled",
+    url: `${siteUrl()}/p/${slug}`,
+    ...(status !== "paused" ? { eventStatus: "https://schema.org/EventScheduled" } : {}),
     ...(data.mode === "online" ? { location: { "@type": "VirtualLocation", url: data.officialUrl } }
       : data.city ? { location: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: data.city } } } : {}),
   } : {
     "@context": "https://schema.org", "@type": "Offer", name: data.title, description: data.summary,
     url: data.officialUrl,
     availability: closedStatus(status) ? "https://schema.org/Discontinued"
-      : status === "upcoming" ? "https://schema.org/PreOrder" : "https://schema.org/InStock",
+      : status === "upcoming" ? "https://schema.org/PreOrder"
+        : ["paused", "suspect"].includes(status) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
     ...(data.deadline && data.evidence.some((item) => item.field === "deadline") ? { validThrough: data.deadline } : {}),
   };
   const messages = { saved: "已收到反馈。", limited: "同一条福利每 24 小时可反馈一次。", reason: "请为失效或变更选择原因。" };
