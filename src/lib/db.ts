@@ -17,3 +17,10 @@ export async function rateLimit(key: string, limit: number, seconds: number) {
   `;
   return row.hits <= limit;
 }
+
+export async function clientRequestKey(scope: string, request: Request) {
+  const ingress = process.env.TRUSTED_CLIENT_IP_HEADER;
+  const address = ingress ? request.headers.get(ingress)?.split(",")[0]?.trim() : null;
+  const { createHash } = await import("node:crypto");
+  return `${scope}:${createHash("sha256").update(address || "shared").digest("hex")}`;
+}

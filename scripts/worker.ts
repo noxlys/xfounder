@@ -14,7 +14,7 @@ process.on("SIGTERM", stop);
 try {
   do {
     let failed = false;
-    for (const job of [jobs.applyTimeRules, jobs.syncSources, jobs.prefillSubmissions, jobs.freshnessChecks, jobs.weeklyDigests]) {
+    for (const job of [jobs.applyTimeRules, jobs.syncSources, jobs.prefillSubmissions, jobs.freshnessChecks, jobs.weeklyDigests, jobs.cleanupFrontendErrors]) {
       if (stopping) break;
       try { await job(); }
       catch (error) { failed = true; console.error(job.name, error); }

@@ -462,3 +462,10 @@ export async function weeklyDigests() {
     }).catch((error) => console.warn(safeError(error)));
   }
 }
+
+export async function cleanupFrontendErrors() {
+  if (process.env.ERROR_MONITORING_ENABLED !== "true") return;
+  await sql`with expired as (
+    select ctid from frontend_errors where created_at < now()-interval '30 days' limit 1000
+  ) delete from frontend_errors where ctid in (select ctid from expired)`;
+}

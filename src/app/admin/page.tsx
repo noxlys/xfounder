@@ -67,8 +67,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
 
-  const active = ["proposals", "sources", "audit", "collections"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend] = await Promise.all([
+  const active = ["proposals", "sources", "audit", "collections", "errors"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend, errors] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string;
@@ -97,6 +97,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sql<{ day: Date; stage: string; outcome: string; attempts: number; throughput: number }[]>`select date_trunc('day',created_at)::date as day,
         stage,outcome,count(*)::int as attempts,coalesce(sum(item_count),0)::int as throughput from pipeline_metrics
         where created_at>=now()-interval '7 days' group by 1,2,3 order by 1 desc,2,3`,
+    sql<{ id: number; request_id: string; app_version: string; category: string; fingerprint: string; created_at: Date }[]>`
+      select id,request_id,app_version,category,fingerprint,created_at from frontend_errors order by created_at desc limit 100`,
   ]);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <div className="wrap content-page">
@@ -104,7 +106,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
+      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -192,7 +194,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <tbody>{audit.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
         <td>{entry.actor}</td><td>{entry.action}</td><td>{entry.object_type}: {entry.object_id}</td>
         <td><code>{JSON.stringify(entry.summary)}</code></td></tr>)}</tbody>
-    </table></div> : <Empty>尚无审核操作记录。</Empty>}</div>}
+     </table></div> : <Empty>尚无审核操作记录。</Empty>}</div>}
+    {active === "errors" && <div className="panel"><h2>最近 100 条前台错误</h2><p>仅包含请求编号、构建版本、错误类别和不可逆指纹；事件 30 天后自动清理。</p>{errors.length ? <div className="table-scroll"><table>
+      <thead><tr><th>时间</th><th>请求编号</th><th>构建版本</th><th>错误类别</th><th>指纹</th></tr></thead>
+      <tbody>{errors.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
+        <td><code>{entry.request_id}</code></td><td>{entry.app_version}</td><td>{entry.category}</td><td><code>{entry.fingerprint}</code></td></tr>)}</tbody>
+    </table></div> : <Empty>尚无前台错误；请确认监控开关已启用。</Empty>}</div>}
   </div>;
 }
 
