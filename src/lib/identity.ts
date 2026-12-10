@@ -22,7 +22,8 @@ export function safeEqual(left: string, right: string) {
 
 export async function getIdentity(create = false) {
   const session = githubEnabled ? await auth() : null;
-  if (session?.user?.id) return { key: `github:${session.user.id}`, signedIn: true, name: session.user.name };
+  if (session?.user?.id) return { key: `github:${session.user.id}`, signedIn: true, name: session.user.name,
+    login: (session.user as typeof session.user & { login?: string | null }).login ?? null };
   const jar = await cookies();
   let key = jar.get("xf_visitor")?.value;
   if (!key || !/^[a-f0-9-]{36}$/.test(key)) {
@@ -30,7 +31,7 @@ export async function getIdentity(create = false) {
     key = randomUUID();
     jar.set("xf_visitor", key, { httpOnly: true, secure: secure(), sameSite: "lax", maxAge: 60 * 60 * 24 * 365, path: "/" });
   }
-  return { key: `anon:${hash(key)}`, signedIn: false, name: null };
+  return { key: `anon:${hash(key)}`, signedIn: false, name: null, login: null };
 }
 
 export async function isAdmin() {

@@ -5,7 +5,7 @@ test("claimed status and reminder preference persist across signed-in sessions w
   const cookieName = "authjs.session-token";
   const secret = "e2e-only-auth-secret-00000000000000000000000000000000";
   const cookie = async (id: string) => ({
-    name: cookieName, value: await encode({ secret, salt: cookieName, token: { sub: id, name: `Fixture ${id}` } }),
+    name: cookieName, value: await encode({ secret, salt: cookieName, token: { sub: id, name: `Fixture ${id}`, githubLogin: `fixture-${id}` } }),
     url: baseURL!, httpOnly: true, sameSite: "Lax" as const,
   });
   const first = await browser.newContext();
@@ -26,6 +26,9 @@ test("claimed status and reminder preference persist across signed-in sessions w
     await expect(sameUser.getByText("已登录 · Fixture bookmark-user-a")).toBeVisible();
     await expect(sameUser.getByRole("button", { name: "取消已领取" })).toBeVisible();
     await expect(sameUser.getByRole("button", { name: "开启截止提醒" })).toBeVisible();
+    await expect(sameUser.getByRole("heading", { name: "GitHub 资格匹配" })).toBeVisible();
+    await expect(sameUser.getByText("符合", { exact: true })).toBeVisible();
+    await expect(sameUser.getByRole("button", { name: "刷新 GitHub 指标" })).toBeVisible();
     await sameUser.getByRole("button", { name: "取消已领取" }).click();
     await expect(sameUser.getByRole("button", { name: "标记已领取" })).toBeVisible();
     await sameUser.getByRole("button", { name: "开启截止提醒" }).click();
@@ -36,6 +39,7 @@ test("claimed status and reminder preference persist across signed-in sessions w
     await otherUser.goto("/me");
     await expect(otherUser.getByText("已登录 · Fixture bookmark-user-b")).toBeVisible();
     await expect(otherUser.getByText("还没有收藏的福利。")).toBeVisible();
+    await expect(otherUser.getByText("数据不足", { exact: true }).first()).toBeVisible();
     await otherUser.goto("/p/e2e-fixture-benefit");
     await expect(otherUser.getByRole("button", { name: "收藏福利", exact: true })).toBeVisible();
     await expect(otherUser.getByRole("button", { name: "取消已领取" })).toHaveCount(0);

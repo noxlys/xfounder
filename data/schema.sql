@@ -139,6 +139,17 @@ create table if not exists search_outbox (
   unique(slug,version)
 );
 create index if not exists search_outbox_pending_idx on search_outbox (next_attempt_at,id) where processed_at is null;
+create table if not exists github_profiles (
+  identity text primary key,
+  login text not null,
+  account_created_at timestamptz not null,
+  public_repos int not null check (public_repos >= 0),
+  followers int not null check (followers >= 0),
+  public_gists int not null check (public_gists >= 0),
+  fetched_at timestamptz not null,
+  checked_at timestamptz not null,
+  last_error text
+);
 create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
 create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
 alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;
