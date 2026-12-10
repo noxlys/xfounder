@@ -19,6 +19,7 @@
     "crawl-policy:check": "tsx scripts/crawl-policy-regressions.ts",
     "e2e:check": "playwright test --config=playwright.config.ts",
     "pipeline:check": "tsx scripts/pipeline-regressions.ts",
+    "errors:check": "tsx scripts/error-event-regressions.ts",
     "a11y:check": "playwright test --config=playwright.config.ts",
     "worker": "tsx scripts/worker.ts",
     "worker:once": "tsx scripts/worker.ts --once"

@@ -36,6 +36,9 @@ export default defineConfig({
       SITE_URL: "http://127.0.0.1:4175",
       RESEND_API_KEY: "",
       EMAIL_FROM: "",
+      ERROR_MONITORING_ENABLED: "true",
+      NEXT_PUBLIC_ERROR_MONITORING: "true",
+      NEXT_PUBLIC_APP_VERSION: "e2e-build",
     },
   },
 });

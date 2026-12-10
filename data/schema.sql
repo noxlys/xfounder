@@ -117,6 +117,15 @@ create table if not exists pipeline_metrics (
   item_count integer not null default 0 check (item_count >= 0),
   created_at timestamptz not null default now()
 );
+create table if not exists frontend_errors (
+  id bigint generated always as identity primary key,
+  request_id uuid not null,
+  app_version text not null check (length(app_version) between 1 and 80),
+  category text not null check (category in ('Error','TypeError','ReferenceError','RangeError','SyntaxError','UnknownError')),
+  fingerprint text not null check (fingerprint ~ '^[a-f0-9]{64}$'),
+  created_at timestamptz not null default now()
+);
+create index if not exists frontend_errors_created_idx on frontend_errors (created_at desc);
 create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
 create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
 alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;

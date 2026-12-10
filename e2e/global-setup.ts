@@ -47,6 +47,8 @@ export default async function globalSetup() {
     await tx`insert into candidates (item_key,url,title,state,snapshot_id,extracted,confidence)
       values ('e2e-review-candidate',${candidateUrl},'E2E publish candidate','pending',${candidateSnapshot.id},${tx.json(candidateData)},1)`;
   });
+  await sql`insert into frontend_errors (request_id,app_version,category,fingerprint)
+    values ('123e4567-e89b-12d3-a456-426614174000','fixture-build','TypeError',repeat('a',64))`;
   await sql.end();
   return async () => {
     const cleanup = postgres(url, { onnotice: () => {} });
