@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "xFounder · 开发者福利雷达",
+  "short_name": "xFounder",
+  "description": "发现并跟踪开发者福利。离线时目录数据不可用。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f4",
+  "theme_color": "#dc2626",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
