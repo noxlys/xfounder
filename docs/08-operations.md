@@ -76,6 +76,8 @@ Meilisearch 可使用 `MEILI_MASTER_KEY=<本机开发密钥> docker compose --pr
 
 `npm run search:sync:check` 要求本机 `TEST_MEILI_URL`（默认 `http://127.0.0.1:57700`）上运行无密钥的一次性测试 Meilisearch；测试仅新建随机索引和 PostgreSQL schema，不发送通知，覆盖发布、更新、失效、归档、失败退避、数据库降级和原子重建。生产凭据不用于该检查。
 
+GitHub 资格规则随福利 JSON 保存，支持 `minAccountAgeDays`、`minPublicRepos`、`minFollowers` 和 `minPublicGists`，每条福利至少配置一项。账号满 7 天内的数据视为新鲜；数据过期时匹配显示“数据不足”，用户可手动刷新。应用使用 GitHub 公开用户资料 API 并校验返回的账号 ID/登录名，不读取私有仓库，不持久化 OAuth access token；API 失败只更新检查时间和 HTTP 错误码，保留最近成功指标及更新时间。`npm run github-qualification:check` 使用模拟 API 和随机本机数据库 schema 验证规则边界、账号归属校验和失败保留行为。
+
 - 迁移或部署失败时，先停止 worker，保留应用日志和失败时间，避免并行写入继续扩大差异。
 - 优先修复并重新执行向前兼容的迁移。只有确认应用版本与 schema 无法兼容时，才在维护窗口恢复最近一次一致性备份，并记录恢复点之后需要重放的操作。
 - 恢复前核对目标主机、数据库名和备份校验和；恢复后再启用 worker、订阅投递和外部写入。

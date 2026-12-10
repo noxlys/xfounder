@@ -6,12 +6,13 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
   providers: githubEnabled ? [GitHub({ authorization: { params: { scope: "read:user" } } })] : [],
   session: { strategy: "jwt" },
   callbacks: {
-    jwt({ token, account }) {
+    jwt({ token, account, profile }) {
       if (account?.provider === "github") token.sub = account.providerAccountId;
+      if (account?.provider === "github" && profile && typeof profile.login === "string") token.githubLogin = profile.login;
       return token;
     },
     session({ session, token }) {
-      return { ...session, user: { ...session.user, id: token.sub } };
+      return { ...session, user: { ...session.user, id: token.sub, login: typeof token.githubLogin === "string" ? token.githubLogin : null } };
     },
   },
 });

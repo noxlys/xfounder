@@ -22,6 +22,7 @@ export default async function globalSetup() {
   const fixtureUrl = "https://fixtures.invalid/benefits/e2e-fixture";
   data.title = "Isolated E2E fixture benefit";
   data.vendor = "Fixture vendor";
+  data.githubRequirements = { minAccountAgeDays: 30, minPublicRepos: 10, minFollowers: 3 };
   data.officialUrl = fixtureUrl;
   data.applyUrl = fixtureUrl;
   const body = Object.values(seed.quotes).join("\n");
@@ -49,6 +50,8 @@ export default async function globalSetup() {
   });
   await sql`insert into frontend_errors (request_id,app_version,category,fingerprint)
     values ('123e4567-e89b-12d3-a456-426614174000','fixture-build','TypeError',repeat('a',64))`;
+  await sql`insert into github_profiles (identity,login,account_created_at,public_repos,followers,public_gists,fetched_at,checked_at)
+    values ('github:bookmark-user-a','fixture-github-a',now()-interval '100 days',20,5,0,now(),now())`;
   await sql.end();
   return async () => {
     const cleanup = postgres(url, { onnotice: () => {} });

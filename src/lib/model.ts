@@ -30,6 +30,12 @@ export const perkSchema = z.object({
   city: line(80).nullish(), mode: z.enum(["online", "onsite", "hybrid"]).nullish(),
   officialUrl: publicUrl, applyUrl: publicUrl, steps: z.array(line(300)).max(10),
   tags: z.array(line(40)).max(16), aliases: z.array(line(50)).max(15).default([]),
+  githubRequirements: z.object({
+    minAccountAgeDays: z.number().int().min(0).max(36500).optional(),
+    minPublicRepos: z.number().int().min(0).max(100000).optional(),
+    minFollowers: z.number().int().min(0).max(10000000).optional(),
+    minPublicGists: z.number().int().min(0).max(100000).optional(),
+  }).strict().refine((rules) => Object.keys(rules).length > 0, "至少设置一个 GitHub 资格条件").optional(),
   evidence: z.array(evidenceSchema).min(1).max(20)
 }).superRefine((data, ctx) => {
   const evidenceFor = { value: data.value ?? data.valueUsd, eligibility: data.eligibility, deadline: data.deadline,
