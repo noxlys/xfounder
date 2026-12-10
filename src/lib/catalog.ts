@@ -37,6 +37,12 @@ export function queryString(filters: Filters) {
   return params.size ? `?${params}` : "";
 }
 
+export function digestPerks(items: Perk[], lastSentAt: Date | null, now = Date.now()) {
+  const since = lastSentAt?.getTime() ?? now - 7 * day;
+  return items.filter((perk) => Math.max(perk.created_at.getTime(), perk.updated_at.getTime()) > since)
+    .sort((a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.slug.localeCompare(b.slug)).slice(0, 15);
+}
+
 function withStatus(perk: Perk): Perk {
   const status = effectiveStatus(perk.data, perk.status);
   return { ...perk, status, reason: status === "expired" && perk.status !== status ? "官方公布的截止时间已过" : perk.reason };

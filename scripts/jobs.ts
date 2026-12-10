@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import ical from "node-ical";
 import { sql, type Transaction } from "../src/lib/db";
-import { checkInterval, listPerks, publishPerk, readFilters } from "../src/lib/catalog";
+import { checkInterval, digestPerks, listPerks, publishPerk, readFilters } from "../src/lib/catalog";
 import {
   availableStatus, closedStatus, day, effectiveStatus, includesQuote, normalizeText, normalizeUrl,
   publicUrl, type Perk, type PerkData,
@@ -451,8 +451,7 @@ export async function weeklyDigests() {
       const [current] = await tx`select id from subscriptions where id=${row.id}
         and confirmed_at is not null and (last_sent_at is null or last_sent_at<now()-interval '7 days') for update skip locked`;
       if (!current) return;
-      const items = (await listPerks(readFilters(row.filters))).filter((p) =>
-        p.created_at.getTime() > (row.last_sent_at?.getTime() ?? Date.now()-7*day)).slice(0,15);
+      const items = digestPerks(await listPerks(readFilters(row.filters)), row.last_sent_at);
       if (items.length) {
         const unsubscribe = `${siteUrl()}/api/subscriptions?id=${row.id}&action=unsubscribe&token=${signedToken(row.id,"unsubscribe")}`;
         const summary = items.map((p) => `${p.data.title}\n${siteUrl()}/p/${encodeURIComponent(p.slug)}`).join("\n\n");

@@ -12,7 +12,7 @@ export default async function Feeds({ searchParams }: { searchParams: Promise<Re
   const message = typeof query.result === "string" ? messages[query.result] : null;
   return <div className="wrap content-page narrow"><div className="page-heading"><div><h1>订阅福利</h1><p>通过 RSS 或邮件获取最新发布的福利。</p></div></div>
     <section className="panel"><h2>RSS</h2><p>福利库提供和筛选条件匹配的 RSS 地址。</p><FeedLink href={`/rss${filterQuery}`} label="打开 RSS feed"/></section>
-    <section className="panel"><h2>邮件周报</h2>{filterQuery && <p>周报将按照当前筛选条件发送。</p>}
+    <section className="panel"><h2>邮件周报</h2>{filterQuery && <p>周报将按照当前标签、人群、城市及其他筛选条件发送；每期只包含上次发送后新增或更新的匹配福利。</p>}
       {enabled ? <form className="stacked-form" action={subscribe}><input type="hidden" name="filters" value={filterQuery}/>
         <label>邮箱<input name="email" type="email" required maxLength={250} placeholder="you@example.com"/></label><button className="button primary">订阅周报</button></form> :
         <p>邮件订阅暂未启用。</p>}
