@@ -4,6 +4,7 @@ import {
   normalizeText, normalizeUrl, perkSchema, type Filters, type Perk, type PerkData, type Status,
 } from "./model";
 import { tagName } from "./tags";
+import { meiliSearch } from "./search";
 
 export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
 const filterValues: Record<string, readonly string[]> = {
@@ -68,14 +69,25 @@ export function matchesFilters(perk: Perk, filters: Filters) {
 export async function listPerks(filters: Filters = {}, events = false) {
   const q = normalizeText(filters.q ?? "");
   const tokens = q.split(" ").filter(Boolean).slice(0, 8);
-  const matching = tokens.map((token) => {
-    const term = token.replace(/[\\%_]/g, "\\$&");
-    const fuzzy = /^[a-z\d.-]{4,}$/i.test(token);
-    return sql`(search_text like ${`%${term}%`} or (${fuzzy} and ${token} <% search_text))`;
-  });
-  const where = matching.reduce((clause, condition) => sql`${clause} and ${condition}`, sql`true`);
-  const rows = (await sql<Perk[]>`select * from perks where ${where} order by created_at desc, slug`)
-    .map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
+  const indexSlugs = q && process.env.SEARCH_PROVIDER === "meilisearch" ? await meiliSearch(q) : null;
+  let sourceRows: Perk[];
+  if (indexSlugs) {
+    if (!indexSlugs.length) sourceRows = [];
+    else {
+      const indexed = await sql<Perk[]>`select * from perks where slug = any(${sql.array(indexSlugs)}::text[])`;
+      const bySlug = new Map(indexed.map((perk) => [perk.slug, perk]));
+      sourceRows = indexSlugs.flatMap((slug) => bySlug.has(slug) ? [bySlug.get(slug)!] : []);
+    }
+  } else {
+    const matching = tokens.map((token) => {
+      const term = token.replace(/[\\%_]/g, "\\$&");
+      const fuzzy = /^[a-z\d.-]{4,}$/i.test(token);
+      return sql`(search_text like ${`%${term}%`} or (${fuzzy} and ${token} <% search_text))`;
+    });
+    const where = matching.reduce((clause, condition) => sql`${clause} and ${condition}`, sql`true`);
+    sourceRows = await sql<Perk[]>`select * from perks where ${where} order by created_at desc, slug`;
+  }
+  const rows = sourceRows.map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
   const time = (p: Perk) => Date.parse(p.data.deadline ?? (events ? p.data.startsAt : p.data.endsAt) ?? "") || Infinity;
   const sorting = filters.sort ?? (events ? "deadline" : "");
   if (sorting === "newest") rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || a.slug.localeCompare(b.slug));
@@ -181,6 +193,7 @@ export async function publishPerk(tx: Transaction, {
     insert into perk_versions (slug, version, data, status, reason, actor, diff)
     values (${slug}, ${version}, ${tx.json(data)}, ${next}, ${reason}, ${actor}, ${tx.json(diff as never)})
   `;
+  await tx`insert into search_outbox (slug,version) values (${slug},${version}) on conflict (slug,version) do nothing`;
   if (existing && (Object.keys(diff).length || existing.reason !== reason)) {
     await tx`insert into notices (identity, slug, event_key, message)
       select identity, slug, ${`v${version}`}, ${`${data.title} · ${reason}`} from bookmarks where slug = ${slug}

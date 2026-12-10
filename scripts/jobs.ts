@@ -468,3 +468,27 @@ export async function cleanupFrontendErrors() {
     select ctid from frontend_errors where created_at < now()-interval '30 days' limit 1000
   ) delete from frontend_errors where ctid in (select ctid from expired)`;
 }
+
+export async function syncSearchIndex() {
+  if (process.env.SEARCH_PROVIDER !== "meilisearch" || !process.env.MEILI_URL) return;
+  const { syncSearchDocument } = await import("../src/lib/search");
+  await sql.begin(async (tx) => {
+    // Serialize index writes so an older task cannot overwrite a newer published document.
+    const [lock] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(978316) as locked`;
+    if (!lock.locked) return;
+    const jobs = await tx<{ id: number; slug: string; attempts: number }[]>`select id,slug,attempts from search_outbox
+      where processed_at is null and next_attempt_at<=now() order by id limit 20 for update skip locked`;
+    for (const job of jobs) {
+      try {
+        const [perk] = await tx<Perk[]>`select * from perks where slug=${job.slug}`;
+        if (!perk) throw Error("Search document source missing");
+        await syncSearchDocument(perk);
+        await tx`update search_outbox set processed_at=now(),last_error=null where id=${job.id}`;
+      } catch {
+        const delay = Math.min(3600, 30 * 2 ** Math.min(job.attempts, 7));
+        await tx`update search_outbox set attempts=attempts+1,last_error='search_sync_failed',
+          next_attempt_at=now()+${delay}*interval '1 second' where id=${job.id}`;
+      }
+    }
+  });
+}
