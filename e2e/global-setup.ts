@@ -37,6 +37,13 @@ export default async function globalSetup() {
   await sql.begin(async (tx) => {
     const { publishPerk } = await import("../src/lib/catalog");
     await publishPerk(tx, { slug: "e2e-fixture-benefit", data, status: "active", reason: "E2E fixture", actor: "reviewer", verifiedAt: new Date() });
+    await tx`insert into proposals (slug,key,reason,patch,confidence,base_version,snapshot_id)
+      values ('e2e-fixture-benefit','e2e-field-proposal','Official page changed',
+        ${tx.json({ value: "Isolated proposal value", vendor: "Updated fixture vendor",
+          evidence: [{ field: "value", quote: seed.quotes.value, url: fixtureUrl, snapshot: snapshot.id }] })},0.8,1,${snapshot.id})`;
+    await tx`insert into signals (slug,identity,kind,reason,weight) values
+      ('e2e-fixture-benefit','fixture-reporter-a','broken','terms',1),
+      ('e2e-fixture-benefit','fixture-reporter-b','changed','link',0.3)`;
     await tx`insert into candidates (item_key,url,title,state,snapshot_id,extracted,confidence)
       values ('e2e-review-candidate',${candidateUrl},'E2E publish candidate','pending',${candidateSnapshot.id},${tx.json(candidateData)},1)`;
   });

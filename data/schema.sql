@@ -59,6 +59,7 @@ create table if not exists checks (
 create table if not exists proposals (
   id uuid primary key default gen_random_uuid(), slug text not null references perks(slug), key text not null,
   reason text not null, suggested_status text, patch jsonb not null default '{}',
+  confidence real not null default 0 check (confidence between 0 and 1),
   base_version int not null, snapshot_id integer references snapshots(id), decision text,
   state text not null default 'pending', created_at timestamptz not null default now(), decided_at timestamptz,
   unique (slug, key)
@@ -126,3 +127,10 @@ alter table candidates add column if not exists prefill_attempts int not null de
 alter table candidates add column if not exists prefill_error text;
 alter table candidates add column if not exists review_key text;
 alter table proposals add column if not exists review_key text;
+alter table proposals add column if not exists confidence real not null default 0;
+create table if not exists proposal_field_reviews (
+  proposal_id uuid not null references proposals(id), field text not null,
+  decision text not null check (decision in ('accept','dismiss')),
+  actor text not null, created_at timestamptz not null default now(),
+  primary key(proposal_id,field)
+);
