@@ -8,11 +8,32 @@ import { publicUrl } from "../src/lib/model";
 
 const userAgent = `xFounderBot/0.1 (+${process.env.CRAWLER_INFO_URL ?? (process.env.SITE_URL ?? "http://localhost:3000") + "/privacy"})`;
 const robots = new Map<string, { parser: ReturnType<typeof robotsParser>; until: number }>();
-const lastRequest = new Map<string, number>();
+const domainSlots = new Map<string, { at: number; delay: number }>();
 const maxBytes = 2_000_000;
 
 export class CrawlError extends Error {
   constructor(message: string, readonly kind: "blocked" | "broken" | "transient" = "transient") { super(message); }
+}
+
+export function parseRobots(origin: string, status: number, body: string) {
+  if (status !== 200 && status !== 404 && status !== 410) {
+    throw new CrawlError(`robots.txt 暂无法核验（HTTP ${status}）`, "blocked");
+  }
+  return robotsParser(new URL("/robots.txt", origin).href, status === 200 ? body : "");
+}
+
+export function crawlPolicy(parser: ReturnType<typeof robotsParser>, href: string) {
+  const allowed = parser.isAllowed(href, "xFounderBot") !== false;
+  const delayMs = Math.max(5000, (parser.getCrawlDelay("xFounderBot") ?? 0) * 1000);
+  return { allowed, delayMs, blocked: !allowed || delayMs > 60_000 };
+}
+
+export function reserveDomainSlot(host: string, delayMs: number, now = Date.now()) {
+  const domain = host.toLowerCase().replace(/^www\./, "");
+  const previous = domainSlots.get(domain);
+  const slot = Math.max(now, previous ? previous.at + Math.max(previous.delay, delayMs) : now);
+  domainSlots.set(domain, { at: slot, delay: delayMs });
+  return slot - now;
 }
 
 async function request(url: URL, delay = 5000) {
@@ -22,9 +43,7 @@ async function request(url: URL, delay = 5000) {
   if (!resolved.length || resolved.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
     throw new CrawlError("域名包含非公网地址", "blocked");
   }
-  const domain = host.replace(/^www\./, "");
-  await wait(Math.max(0, (lastRequest.get(domain) ?? 0) + delay - Date.now()));
-  lastRequest.set(domain, Date.now());
+  await wait(reserveDomainSlot(host, delay));
   // Reuse the validated DNS result for the connection to prevent address changes after validation.
   const agent = new Agent({
     connect: {
@@ -87,10 +106,7 @@ async function rules(url: URL) {
     const next = new URL(result.location, target);
     if (next.origin === url.origin) result = await request(next);
   }
-  if (result.status !== 200 && result.status !== 404 && result.status !== 410) {
-    throw new CrawlError(`robots.txt 暂无法核验（HTTP ${result.status}）`, "blocked");
-  }
-  const parser = robotsParser(target.href, result.body);
+  const parser = parseRobots(url.origin, result.status, result.body);
   robots.set(url.origin, { parser, until: Date.now() + 3600000 });
   return parser;
 }
@@ -99,10 +115,10 @@ export async function crawl(rawUrl: string) {
   let url = new URL(publicUrl.parse(rawUrl));
   for (let hop = 0; hop < 5; hop++) {
     const parser = await rules(url);
-    if (parser.isAllowed(url.href, "xFounderBot") === false) throw new CrawlError("robots.txt 禁止抓取", "blocked");
-    const delay = Math.max(5000, (parser.getCrawlDelay("xFounderBot") ?? 0) * 1000);
-    if (delay > 60_000) throw new CrawlError("来源要求更长抓取间隔，待人工复核", "blocked");
-    const result = await request(url, delay);
+    const policy = crawlPolicy(parser, url.href);
+    if (!policy.allowed) throw new CrawlError("robots.txt 禁止抓取", "blocked");
+    if (policy.delayMs > 60_000) throw new CrawlError("来源要求更长抓取间隔，待人工复核", "blocked");
+    const result = await request(url, policy.delayMs);
     if (result.status >= 300 && result.status < 400 && result.location) {
       const next = new URL(result.location, url);
       url = new URL(publicUrl.parse(next.href));

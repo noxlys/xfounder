@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { checkInterval } from "../src/lib/catalog";
+import { day } from "../src/lib/model";
+import { crawlPolicy, parseRobots, reserveDomainSlot, CrawlError } from "./crawl";
+import { seedData, seeds } from "../data/seed";
+
+const now = Date.now();
+const robots = (body: string) => parseRobots("https://policy-fixture.invalid", 200, body);
+const disallowed = robots("User-agent: xFounderBot\nDisallow: /private\nAllow: /private/public");
+assert.equal(crawlPolicy(disallowed, "https://policy-fixture.invalid/private/item").blocked, true);
+assert.equal(crawlPolicy(disallowed, "https://policy-fixture.invalid/private/public/item").allowed, true);
+assert.equal(crawlPolicy(parseRobots("https://policy-fixture.invalid", 404, ""), "https://policy-fixture.invalid/path").allowed, true);
+assert.throws(() => parseRobots("https://policy-fixture.invalid", 503, ""),
+  (error) => error instanceof CrawlError && error.kind === "blocked");
+const longDelay = robots("User-agent: xFounderBot\nCrawl-delay: 61");
+assert.equal(crawlPolicy(longDelay, "https://policy-fixture.invalid/path").blocked, true);
+const delayed = robots("User-agent: xFounderBot\nCrawl-delay: 12");
+assert.equal(crawlPolicy(delayed, "https://policy-fixture.invalid/path").delayMs, 12_000);
+assert.equal(crawlPolicy(robots("User-agent: *\nCrawl-delay: 2"), "https://policy-fixture.invalid/path").delayMs, 5_000);
+assert.equal(reserveDomainSlot(`www.policy-${now}.invalid`, 5_000, now), 0);
+assert.equal(reserveDomainSlot(`policy-${now}.invalid`, 7_000, now), 7_000);
+assert.equal(reserveDomainSlot(`other-${now}.invalid`, 5_000, now), 0);
+
+const seed = (slug: string) => seedData(seeds.find((item) => item.slug === slug)!);
+const ai = seed("aliyun-bailian-new-user-quota");
+const free = seed("cloudflare-workers-free");
+const promo = { ...seed("aws-activate"), kind: "promo" as const };
+const ordinary = seed("docker-sponsored-oss");
+const event = seed("hack-canada-2027");
+assert.equal(checkInterval(ai), 2 * day);
+assert.equal(checkInterval(ai, 20), 7 * day);
+assert.equal(checkInterval(ai, 20, 20), 3.5 * day);
+assert.equal(checkInterval(free), 7 * day);
+assert.equal(checkInterval(free, 30), 30 * day);
+assert.equal(checkInterval(free, 0, 20), 3.5 * day);
+assert.equal(checkInterval(promo, 30), 3 * day);
+assert.equal(checkInterval(ordinary, 30), 30 * day);
+assert.equal(checkInterval(event), day);
+const nearDeadline = { ...ordinary, deadline: new Date(now + 2 * day).toISOString() };
+assert.ok(Math.abs(checkInterval(nearDeadline) - 2 * day) < 1000);
+const pastDeadline = { ...ordinary, deadline: new Date(now - day).toISOString() };
+assert.equal(checkInterval(pastDeadline), day);
+console.log("PASS crawl policy: robots allow/deny/unavailable, minimum and configured delay, parallel per-domain slots; inspection plan: AI and free-tier caps, popularity, stability, event, and deadline boundaries");

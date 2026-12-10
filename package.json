@@ -16,6 +16,7 @@
     "search:check": "tsx scripts/search-regressions.ts",
     "history:check": "tsx scripts/version-history-regressions.ts",
     "subscriptions:check": "tsx scripts/subscription-regressions.ts",
+    "crawl-policy:check": "tsx scripts/crawl-policy-regressions.ts",
     "e2e:check": "playwright test --config=playwright.config.ts",
     "pipeline:check": "tsx scripts/pipeline-regressions.ts",
     "a11y:check": "playwright test --config=playwright.config.ts",

@@ -412,7 +412,7 @@ async function checkPerk(job: Perk & { lease_token: string }) {
     const refresh = verified && !pending && current.status !== "suspect";
     await tx`insert into checks (slug,result,detail,snapshot_id)
       values (${job.slug},${change ? "changed" : "ok"},${change?.reason ?? null},${snapshot.id})`;
-    const next = new Date(Date.now()+checkInterval(current.data,stable));
+    const next = new Date(Date.now()+checkInterval(current.data,stable,current.confirms+current.reports));
     await tx`update perks set snapshot_id=${snapshot.id},stable_count=${stable},fail_streak=0,last_failure_at=null,
       next_check_at=${next},lease_token=null,lease_until=null,
       verified_at=case when ${refresh} then now() else verified_at end,
