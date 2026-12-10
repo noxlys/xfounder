@@ -17,6 +17,12 @@ try {
   await admin.unsafe(`create schema ${schema}`);
   await scoped.unsafe(await readFile("data/schema.sql", "utf8"));
   const { publishPerk } = await import("../src/lib/catalog");
+  const { proposalConfidence } = await import("../src/lib/workflow");
+  assert.equal(proposalConfidence(false, 0, false), 0.35);
+  assert.equal(proposalConfidence(false, 0, true), 0.6);
+  assert.equal(proposalConfidence(true, 0, false), 0.55);
+  assert.equal(proposalConfidence(true, 2, true), 0.91);
+  assert.equal(proposalConfidence(true, 10, true), 0.99);
   const { seedData, seeds } = await import("../data/seed");
   const source = seeds[0]!;
   const slug = `history-${randomUUID()}`;

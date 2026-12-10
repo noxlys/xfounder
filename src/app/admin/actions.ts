@@ -10,7 +10,7 @@ import { sql, rateLimit } from "@/lib/db";
 import { clientRateKey, enableAdmin, isAdmin } from "@/lib/identity";
 import { untrustedPerkLinks } from "@/lib/link-safety";
 import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, verificationEvidenceMissing,
-  type Perk, type Status } from "@/lib/model";
+  type Perk, type PerkData, type Status } from "@/lib/model";
 import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
 
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
@@ -120,6 +120,7 @@ export async function reviewProposal(id: string, form: FormData) {
         if (proposal.review_key === requestKey) return;
         throw Error("stale");
       }
+      if (decision === "accept" && (await tx`select field from proposal_field_reviews where proposal_id=${id} limit 1`).length) throw Error("stale");
       const [perk] = await tx<Perk[]>`select * from perks where slug=${proposal.slug} for update`;
       if (decision === "accept" && status.success) {
         if (perk.version !== proposal.base_version) throw Error("stale");
@@ -143,6 +144,67 @@ export async function reviewProposal(id: string, form: FormData) {
     adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message.startsWith("evidence:")
       || message === "unsafe-link"
       || message === "stale" ? message : "invalid");
+  }
+  adminResult("saved");
+}
+
+export async function reviewProposalField(id: string, field: string, decision: "accept" | "dismiss") {
+  await requireAdmin();
+  if (!z.uuid().safeParse(id).success || !/^[a-zA-Z][a-zA-Z0-9]{0,39}$|^__status__$/.test(field)
+    || !["accept", "dismiss"].includes(decision)) adminResult("invalid");
+  try {
+    await sql.begin(async (tx) => {
+      const [proposal] = await tx<Proposal[]>`select * from proposals where id=${id} for update`;
+      if (!proposal) throw Error("stale");
+      const [prior] = await tx`select decision from proposal_field_reviews where proposal_id=${id} and field=${field}`;
+      if (prior) {
+        if (prior.decision === decision) return;
+        throw Error("stale");
+      }
+      if (proposal.state !== "pending") throw Error("stale");
+      const fields = Object.keys(proposal.patch).filter((key) => key !== "evidence");
+      if (field === "__status__" ? !proposal.suggested_status : !fields.includes(field)) throw Error("invalid");
+      const [perk] = await tx<Perk[]>`select * from perks where slug=${proposal.slug} for update`;
+      if (!perk || perk.version !== proposal.base_version) throw Error("stale");
+      const note = field === "__status__" ? proposal.reason : `${proposal.reason}（${field}）`;
+      if (decision === "accept") {
+        let data = perk.data;
+        let status: Status = perk.status;
+        if (field === "__status__") status = proposal.suggested_status!;
+        else {
+          const patch = { [field]: proposal.patch[field as keyof PerkData] };
+          if (field !== "evidence") {
+            const incoming = (proposal.patch.evidence ?? []).filter((proof) => proof.field === field);
+            patch.evidence = [...perk.data.evidence.filter((proof) => proof.field !== field), ...incoming];
+          }
+          const parsed = perkSchema.safeParse({ ...perk.data, ...patch });
+          if (!parsed.success) throw Error(`字段有误：${parsed.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
+          if (verificationEvidenceMissing(parsed.data).length) throw Error("evidence:missing");
+          if (untrustedPerkLinks(parsed.data, [perk.data.officialUrl]).length) throw Error("unsafe-link");
+          data = parsed.data;
+        }
+        await publishPerk(tx, { slug: perk.slug, data, status, reason: note, existing: perk, actor: "reviewer", verifiedAt: new Date(),
+          idempotencyKey: `proposal-field:${id}:${field}` });
+      }
+      await tx`insert into proposal_field_reviews (proposal_id,field,decision,actor) values (${id},${field},${decision},'admin')`;
+      await tx`insert into audit_log (actor,action,object_type,object_id,summary) values ('admin',
+        ${decision === "accept" ? "proposal.field.accept" : "proposal.field.dismiss"},'perk',${proposal.slug},
+        ${tx.json({ proposalId: id, field, confidence: proposal.confidence })})`;
+      const [remaining] = await tx<{ accepted: number }[]>`select
+        count(*) filter (where decision='accept')::int as accepted
+        from proposal_field_reviews where proposal_id=${id}`;
+      const reviewed = (await tx`select count(*)::int as count from proposal_field_reviews where proposal_id=${id}`)[0].count;
+      const total = fields.length + (proposal.suggested_status ? 1 : 0);
+      if (reviewed >= total) {
+        await tx`update proposals set state=${Number(remaining.accepted) > 0 ? "applied" : "dismissed"},
+          decision='field-level review completed',decided_at=now(),base_version=${perk.version + (decision === "accept" ? 1 : 0)} where id=${id}`;
+      } else {
+        await tx`update proposals set base_version=${perk.version + (decision === "accept" ? 1 : 0)} where id=${id}`;
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid";
+    adminResult(message.startsWith("字段有误") || message.startsWith("evidence:") || message === "unsafe-link" || message === "stale" ? message : "invalid");
   }
   adminResult("saved");
 }

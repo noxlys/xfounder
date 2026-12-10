@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { displayKinds, displayStatuses, sourceTypes } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
-import { adminLogin, adminLogout, deleteCollection, disableSource, reviewCandidate, reviewProposal, saveCollection, saveSource } from "./actions";
+import { adminLogin, adminLogout, deleteCollection, disableSource, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveSource } from "./actions";
 import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
 
 export const dynamic = "force-dynamic";
@@ -71,9 +71,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
-    sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
-      `select q.*, p.data->>'title' as title, p.data, p.version, p.status, s.body from proposals q join perks p using(slug)
-        left join snapshots s on s.id=q.snapshot_id where q.state='pending'
+    sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string;
+      field_reviews: { field: string; decision: string }[]; signal_reports: { kind: string; reason: string | null; weight: number; created_at: Date }[];
+      check_reports: { result: string; detail: string | null; created_at: Date }[] })[]>
+      `select q.*, p.data->>'title' as title, p.data, p.version, p.status, s.body,
+        coalesce((select json_agg(json_build_object('field',r.field,'decision',r.decision)) from proposal_field_reviews r where r.proposal_id=q.id),'[]'::json) as field_reviews,
+        coalesce((select json_agg(json_build_object('kind',g.kind,'reason',g.reason,'weight',g.weight,'created_at',g.created_at)
+          order by g.created_at desc) from (select * from signals where slug=q.slug order by created_at desc limit 20) g),'[]'::json) as signal_reports,
+        coalesce((select json_agg(json_build_object('result',c.result,'detail',c.detail,'created_at',c.created_at)
+          order by c.created_at desc) from (select * from checks where slug=q.slug order by created_at desc limit 20) c),'[]'::json) as check_reports
+        from proposals q join perks p using(slug) left join snapshots s on s.id=q.snapshot_id where q.state='pending'
         order by (p.status='suspect') desc, p.reports desc, q.created_at desc limit 30`,
     sql<Source[]>`select * from sources order by name`,
     sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
@@ -97,7 +104,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
+      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -120,20 +127,36 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     </div>}
     {active === "proposals" && <div className="admin-list">
       {!proposals.length && <Empty>暂时没有待复核的变更。</Empty>}
-      {proposals.map((q) => <details className="panel review-card" tabIndex={0} key={q.id}><summary>{q.title}<small>{q.reason}</small></summary>
+      {proposals.map((q) => {
+        const reviewed = new Map(q.field_reviews.map((review) => [review.field, review.decision]));
+        const changes = Object.entries(q.patch).filter(([key]) => key !== "evidence");
+        if (q.suggested_status) changes.push(["__status__", q.suggested_status]);
+        return <details className="panel review-card" tabIndex={0} key={q.id}><summary>{q.title}<small>{q.reason} · 变更置信度 {Math.round(q.confidence * 100)}%</small></summary>
         <div className="review-grid"><div><h3>当前版本与巡检结果</h3><Link href={`/p/${q.slug}`}>查看条目</Link>
           <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
-          {Object.keys(q.patch).length > 0 && <dl className="diff">{Object.entries(q.patch).filter(([key]) => key !== "evidence").map(([key, value]) =>
-            <div key={key}><dt>{key}</dt><dd>{JSON.stringify(q.data[key])} → {JSON.stringify(value)}</dd></div>)}</dl>}
+          {changes.length > 0 && <dl className="diff">{changes.map(([key, value]) => {
+            const field = key === "__status__" ? key : key as keyof typeof q.data;
+            const decision = reviewed.get(key);
+            const oldValue = key === "__status__" ? q.status : q.data[field];
+            return <div key={key}><dt>{key === "__status__" ? "status" : key}</dt><dd>{JSON.stringify(oldValue)} → {JSON.stringify(value)}
+              {decision ? <strong> · {decision === "accept" ? "已接受" : "已驳回"}</strong> : <span className="button-group">
+                <form action={reviewProposalField.bind(null, q.id, field as string, "accept")}><button className="button primary">接受此字段</button></form>
+                <form action={reviewProposalField.bind(null, q.id, field as string, "dismiss")}><button className="button quiet">驳回此字段</button></form>
+              </span>}</dd></div>;
+          })}</dl>}
           {q.body && <EvidenceSnapshot body={q.body} evidence={q.patch.evidence ?? []}/>}</div>
-          <form className="stacked-form" action={reviewProposal.bind(null, q.id)}>
-            <label>修订字段<textarea name="patch" rows={9} defaultValue={JSON.stringify(q.patch, null, 2)} spellCheck={false}/></label>
-            <label>复核后状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>
-              {states.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-            <label>复核说明<input name="note"/></label><div className="button-group">
-               <button className="button primary" data-shortcut="approve" name="decision" value="accept" disabled={q.version !== q.base_version}>接受变更</button>
-               <button className="button quiet" data-shortcut="reject" name="decision" value="dismiss">忽略</button></div>
-          </form></div></details>)}
+          <div><h3>近期用户反馈</h3>{q.signal_reports.length ? <ul>{q.signal_reports.map((signal, index) =>
+            <li key={`${signal.created_at}-${index}`}>{signal.kind} · {signal.reason ?? "—"} · 权重 {signal.weight} · {moment(signal.created_at)}</li>)}</ul> : <p>暂无用户反馈。</p>}
+          {q.check_reports.length > 0 && <><h3>自动巡检记录</h3><ul>{q.check_reports.map((check, index) =>
+              <li key={`${check.created_at}-${index}`}>{check.result} · {check.detail ?? "无附加说明"} · {moment(check.created_at)}</li>)}</ul></>}
+            <form className="stacked-form" action={reviewProposal.bind(null, q.id)}>
+              <label>人工复核状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>
+                {states.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+              <label>整条提议复核说明<input name="note"/></label><div className="button-group">
+                 <button className="button primary" data-shortcut="approve" name="decision" value="accept" disabled={q.version !== q.base_version || q.field_reviews.length > 0}>接受整条提议</button>
+                 <button className="button quiet" data-shortcut="reject" name="decision" value="dismiss">忽略整条提议</button></div>
+            </form></div></div></details>;
+      })}
     </div>}
     {active === "sources" && <div className="admin-list">
       <section className="panel"><h2>流水线阶段指标（近 7 天）</h2><p>只记录阶段、结果、耗时和条目数量，不保存抓取正文、用户内容或请求凭证。</p>

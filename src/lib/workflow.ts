@@ -9,7 +9,7 @@ export type Candidate = {
 };
 export type Proposal = {
   id: string; slug: string; key: string; reason: string; suggested_status: Status | null;
-  patch: Partial<PerkData>; base_version: number; snapshot_id: number | null;
+  patch: Partial<PerkData>; confidence: number; base_version: number; snapshot_id: number | null;
   state: string; decision: string | null; created_at: Date; review_key: string | null;
 };
 export type Source = {
@@ -19,12 +19,17 @@ export type Source = {
 };
 export type Snapshot = { id: number; url: string; hash: string; body: string };
 
+export function proposalConfidence(extractionSucceeded: boolean, supportedFields: number, isClosed: boolean) {
+  if (!extractionSucceeded) return isClosed ? 0.6 : 0.35;
+  return Math.min(0.99, 0.55 + Math.max(0, supportedFields) * 0.12 + (isClosed ? 0.12 : 0));
+}
+
 export async function propose(tx: Transaction, perk: Perk, key: string, reason: string, {
-  status = null, patch = {}, snapshot = null,
-}: { status?: Status | null; patch?: Partial<PerkData>; snapshot?: number | null } = {}) {
+  status = null, patch = {}, snapshot = null, confidence = 0,
+}: { status?: Status | null; patch?: Partial<PerkData>; snapshot?: number | null; confidence?: number } = {}) {
   await tx`
-    insert into proposals (slug, key, reason, suggested_status, patch, base_version, snapshot_id)
-    values (${perk.slug}, ${key}, ${reason}, ${status}, ${tx.json(patch)}, ${perk.version}, ${snapshot})
+    insert into proposals (slug, key, reason, suggested_status, patch, confidence, base_version, snapshot_id)
+    values (${perk.slug}, ${key}, ${reason}, ${status}, ${tx.json(patch)}, ${Math.max(0, Math.min(1, confidence))}, ${perk.version}, ${snapshot})
     on conflict (slug, key) do nothing
   `;
 }

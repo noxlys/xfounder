@@ -7,7 +7,7 @@ import {
   availableStatus, closedStatus, day, effectiveStatus, includesQuote, normalizeText, normalizeUrl,
   publicUrl, type Perk, type PerkData,
 } from "../src/lib/model";
-import { propose, type Candidate, type Snapshot, type Source } from "../src/lib/workflow";
+import { propose, proposalConfidence, type Candidate, type Snapshot, type Source } from "../src/lib/workflow";
 import { sendMail } from "../src/lib/mail";
 import { signedToken, siteUrl } from "../src/lib/identity";
 import { crawl, CrawlError, readPage } from "./crawl";
@@ -133,12 +133,14 @@ async function materialChange(perk: Perk, snapshot: Snapshot, previous?: Snapsho
   const evidence = [...perk.data.evidence];
   const patch: Partial<PerkData> = {};
   let suggested = "";
+  let extractionSucceeded = false;
   if (closed) {
     suggested = "paused";
     evidence.push({ field: "status", quote: closed.slice(0, 240), url: snapshot.url, snapshot: snapshot.id });
   }
   try {
     const draft = await extractFields(snapshot.body, snapshot.url, snapshot.id);
+    extractionSucceeded = true;
     for (const field of ["value", "eligibility", "deadline"] as const) {
       if (!draft[field] || draft[field] === perk.data[field]) continue;
       patch[field] = draft[field];
@@ -151,7 +153,10 @@ async function materialChange(perk: Perk, snapshot: Snapshot, previous?: Snapsho
   const reason = closed ? "官方页面出现申请停止或结束提示"
     : missing.length ? `原文证据发生变化（${[...new Set(missing.map((e) => e.field))].join("、")}）`
       : "官方页面的额度、资格或日期相关段落有变化";
-  return { reason, status: suggested === "paused" ? "paused" as const : null, patch };
+  const changedFields = Object.keys(patch).filter((field) => field !== "evidence");
+  const supportedFields = changedFields.filter((field) => evidence.some((item) => item.field === field && item.snapshot === snapshot.id)).length;
+  const confidence = proposalConfidence(extractionSucceeded, supportedFields, Boolean(closed));
+  return { reason, status: suggested === "paused" ? "paused" as const : null, patch, confidence };
 }
 
 export async function discover(source: Source, fetchPage: typeof crawl = crawl) {
@@ -405,7 +410,7 @@ async function checkPerk(job: Perk & { lease_token: string }) {
     }
     if (error || !snapshot) return failCheck(tx, current, error ?? Error("没有新快照"));
     if (change) await propose(tx, current, `content:${current.version}:${snapshot.hash}`, change.reason, {
-      status: change.status, patch: change.patch, snapshot: snapshot.id,
+      status: change.status, patch: change.patch, snapshot: snapshot.id, confidence: change.confidence,
     });
     const [pending] = await tx`select id from proposals where slug=${job.slug} and state='pending' and base_version=${current.version} limit 1`;
     const stable = !change && current.snapshot_id === snapshot.id ? current.stable_count + 1 : 0;
