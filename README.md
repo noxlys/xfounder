@@ -67,3 +67,4 @@ npm run dev
 - `npm run e2e:check` 在每次运行随机创建的独立 schema 覆盖筛选、详情、投稿、人工审核发布和筛选 RSS；测试会启动全新生产构建，环境变量关闭外发邮件，结束后清理测试 schema。首次运行请安装 Chromium：`npx playwright install chromium`。
 - 收藏福利支持逐条标记已领取和开启/关闭截止提醒；默认开启的提醒只对未领取、提醒已开启的收藏生成，截止前三天和前一天各生成一次。`npm run e2e:check` 覆盖领取状态与提醒偏好跨页面持久化。
 - `npm run subscriptions:check` 在本机临时 schema 验证截止提醒窗口、去重、偏好与状态排除，以及筛选 RSS 的稳定 URL、XML 转义、链接、时间和失效状态。
+- `npm run crawl-policy:check` 覆盖 robots 允许/拒绝/不可用策略、含并发预约的域名最小间隔，以及按福利类型、稳定次数、反馈热度和截止日期计算的巡检周期。

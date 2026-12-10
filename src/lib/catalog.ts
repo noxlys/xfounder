@@ -109,10 +109,15 @@ export function changes(before: Record<string, unknown>, after: Record<string, u
     .map((key) => [key, { from: before[key] ?? null, to: after[key] ?? null }]));
 }
 
-export function checkInterval(data: PerkData, stable = 0) {
-  const [base, max] = data.kind === "promo" ? [1, 3] : eventKind(data.kind) ? [1, 1]
-    : data.tags.includes("ai-api") || data.tags.includes("ai") ? [2, 7] : data.kind === "free_tier" ? [7, 30] : [3, 14];
-  return Math.min(max, base * 1.5 ** stable) * day;
+export function checkInterval(data: PerkData, stable = 0, signals = 0) {
+  const aiApi = data.tags.includes("ai-api") || data.tags.includes("ai");
+  const [base, max] = aiApi ? [2, 7] : data.kind === "promo" ? [1, 3] : eventKind(data.kind) ? [1, 1]
+    : data.kind === "free_tier" ? [7, 30] : [3, 30];
+  const popularityFactor = signals >= 20 ? 0.5 : signals >= 5 ? 0.75 : 1;
+  const adaptive = Math.min(max, base * 1.5 ** Math.min(Math.max(0, stable), 32)) * popularityFactor;
+  const deadline = data.deadline ?? data.endsAt ?? (data.kind === "meetup" || data.kind === "hackathon" ? data.startsAt : null);
+  const untilDeadline = deadline ? Math.max(day, Date.parse(deadline) - Date.now()) : Infinity;
+  return Math.min(max, adaptive, untilDeadline / day) * day;
 }
 export const slugKey = (input: string) => input.normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100);
@@ -140,7 +145,8 @@ export async function publishPerk(tx: Transaction, {
   if (existing && !Object.keys(diff).length && existing.reason === reason && !verifiedAt) return;
   const verified = verifiedAt ?? existing?.verified_at ?? null;
   const verifiedBy = verifiedAt ? "human" : existing?.verified_by ?? null;
-  const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at : new Date(Date.now() + checkInterval(data))) : null;
+  const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at
+    : new Date(Date.now() + checkInterval(data, 0, existing ? existing.confirms + existing.reports : 0))) : null;
   const officialKey = normalizeUrl(data.officialUrl);
   const baseline = existing && existing.official_key === officialKey ? existing.snapshot_id : null;
   await tx`
