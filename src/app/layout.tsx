@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <header className="topbar"><div className="wrap top-inner">
       <Link className="brand" href="/"><span className="brand-icon" aria-hidden>✕</span>xFounder</Link>
       <nav aria-label="主导航">
-        <Link href="/perks">福利库</Link><Link href="/events">活动</Link><Link href="/changelog">变更记录</Link>
+        <Link href="/perks">福利库</Link><Link href="/events">活动</Link><Link href="/vendors">厂商</Link><Link href="/changelog">变更记录</Link>
       </nav>
       <form className="nav-search" action="/perks"><Search size={15} aria-hidden/><input aria-label="全站搜索" name="q" placeholder="搜索福利"/></form>
       <div className="nav-actions">

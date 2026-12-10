@@ -219,5 +219,6 @@ blockquote a { color: var(--muted); font-size: 13px; }
 .tag-quick a[aria-current="page"] { background: var(--brand); color: #fff; }
 .honeypot { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .table-scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 13px; } th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } th { color: var(--muted); font-weight: 700; } td code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.vendor-directory { display: grid; grid-template-columns: repeat(auto-fill,minmax(220px,1fr)); gap: 12px; } .vendor-directory-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; } .vendor-directory-item span { color: var(--muted); font-size: 13px; } .catalog-section { margin-top: 30px; } .catalog-section > h2 { font-size: 19px; margin-bottom: 14px; }
 .tag-quick a small { color: inherit; opacity: .7; }
 .tag-row a small { margin-left: 4px; color: var(--muted); font-size: 11px; }
