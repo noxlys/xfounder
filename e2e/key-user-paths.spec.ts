@@ -32,8 +32,19 @@ test("filter, detail, submission, reviewed publication, and filtered RSS use iso
   await reviewCard.locator("summary").click();
   await reviewCard.locator('input[name="slug"]').fill("e2e-published-benefit");
   await reviewCard.locator('input[name="note"]').fill("Verified in isolated E2E fixture");
+  const publicationRequest = page.waitForRequest((request) => request.method() === "POST" && request.url().includes("/admin"));
   await reviewCard.getByRole("button", { name: "通过并发布" }).click();
+  const original = await publicationRequest;
   await expect(page.getByRole("status")).toContainText("保存成功");
+  const headers = await original.allHeaders();
+  delete headers["content-length"];
+  const retries = await Promise.all([1, 2].map(() => page.request.post(original.url(), {
+    headers, data: original.postDataBuffer()!, maxRedirects: 0,
+  })));
+  for (const retry of retries) {
+    expect(retry.status()).toBeLessThan(400);
+    expect(retry.headers()["x-action-redirect"] ?? retry.headers()["location"]).toContain("result=saved");
+  }
 
   await page.goto("/p/e2e-published-benefit");
   await expect(page.locator("h1")).toHaveText("Isolated E2E fixture benefit");

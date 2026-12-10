@@ -5,12 +5,12 @@ import { availableStatus, closedStatus, day, effectiveStatus, type Perk, type Pe
 export type Candidate = {
   id: string; source_id: string | null; url: string; title: string | null; notes: string | null;
   state: string; snapshot_id: number | null; extracted: Partial<PerkData>; confidence: number;
-  prefill_error: string | null; match_slug: string | null; published_slug: string | null; decision: string | null; created_at: Date;
+  prefill_error: string | null; match_slug: string | null; published_slug: string | null; decision: string | null; created_at: Date; review_key: string | null;
 };
 export type Proposal = {
   id: string; slug: string; key: string; reason: string; suggested_status: Status | null;
   patch: Partial<PerkData>; base_version: number; snapshot_id: number | null;
-  state: string; decision: string | null; created_at: Date;
+  state: string; decision: string | null; created_at: Date; review_key: string | null;
 };
 export type Source = {
   id: string; name: string; type: string; url: string; vendor: string | null; kind: PerkData["kind"] | null;

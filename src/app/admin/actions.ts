@@ -1,6 +1,6 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -16,6 +16,10 @@ import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
 async function requireAdmin() { if (!await isAdmin()) redirect("/admin"); }
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
+const reviewKey = (form: FormData) => createHash("sha256").update(JSON.stringify(
+  [...form.entries()].filter(([key]) => !key.startsWith("$ACTION")).map(([key, value]) => [key, String(value)])
+    .sort(([a, av], [b, bv]) => a.localeCompare(b) || av.localeCompare(bv)),
+)).digest("hex");
 
 export async function adminLogin(form: FormData) {
   if (!await rateLimit(await clientRateKey("admin", "local"), 10, 600)) adminResult("limited");
@@ -40,13 +44,18 @@ export async function reviewCandidate(id: string, form: FormData) {
     try { parsed = JSON.parse(text(form, "payload")); } catch { adminResult("json"); }
   }
   const state = z.enum(reviewedStates).safeParse(text(form, "status"));
+  const requestKey = reviewKey(form);
   try {
     await sql.begin(async (tx) => {
       const [candidate] = await tx<Candidate[]>`select * from candidates where id=${id} for update`;
-      if (!candidate || candidate.state !== "pending") throw Error("stale");
+      if (!candidate) throw Error("stale");
+      if (candidate.state !== "pending") {
+        if (candidate.review_key === requestKey) return;
+        throw Error("stale");
+      }
       if (decision === "reject") {
         if (!note) throw Error("reason");
-        await tx`update candidates set state='rejected', decision=${note}, decided_at=now() where id=${id}`;
+        await tx`update candidates set state='rejected', decision=${note}, review_key=${requestKey}, decided_at=now() where id=${id}`;
         await tx`insert into audit_log (actor,action,object_type,object_id,summary)
           values ('admin','candidate.reject','candidate',${id},${tx.json({ decision: "rejected" })})`;
         return;
@@ -76,9 +85,9 @@ export async function reviewCandidate(id: string, form: FormData) {
       if (duplicate && decision === "publish") throw Error("duplicate");
       if (decision === "merge" && !existing || decision === "publish" && existing) throw Error("duplicate");
       await publishPerk(tx, { slug, data, status: state.data, reason: note || (existing ? "人工复核并合并更新" : "首次收录，已人工核对"),
-        actor: "reviewer", verifiedAt: new Date(), existing });
+        actor: "reviewer", verifiedAt: new Date(), existing, idempotencyKey: `candidate:${id}` });
       await tx`update candidates set state=${existing ? "merged" : "approved"}, published_slug=${slug},
-        decision=${note || null}, decided_at=now() where id=${id}`;
+        decision=${note || null}, review_key=${requestKey}, decided_at=now() where id=${id}`;
       await tx`insert into audit_log (actor,action,object_type,object_id,summary)
         values ('admin',${existing ? "candidate.merge" : "candidate.publish"},'perk',${slug},
           ${tx.json({ candidateId: id, version: (existing?.version ?? 0) + 1, status: state.data })})`;
@@ -98,6 +107,7 @@ export async function reviewProposal(id: string, form: FormData) {
   const decision = text(form, "decision");
   const note = text(form, "note").slice(0, 300);
   const status = z.enum(reviewedStates).safeParse(text(form, "status"));
+  const requestKey = reviewKey(form);
   let fields: unknown;
   if (decision === "accept" && text(form, "patch")) {
     try { fields = JSON.parse(text(form, "patch")); } catch { adminResult("json"); }
@@ -105,7 +115,11 @@ export async function reviewProposal(id: string, form: FormData) {
   try {
     await sql.begin(async (tx) => {
       const [proposal] = await tx<Proposal[]>`select * from proposals where id=${id} for update`;
-      if (!proposal || proposal.state !== "pending") throw Error("stale");
+      if (!proposal) throw Error("stale");
+      if (proposal.state !== "pending") {
+        if (proposal.review_key === requestKey) return;
+        throw Error("stale");
+      }
       const [perk] = await tx<Perk[]>`select * from perks where slug=${proposal.slug} for update`;
       if (decision === "accept" && status.success) {
         if (perk.version !== proposal.base_version) throw Error("stale");
@@ -116,10 +130,10 @@ export async function reviewProposal(id: string, form: FormData) {
         if (missingEvidence.length) throw Error(`evidence:${missingEvidence.join(",")}`);
         if (untrustedPerkLinks(result.data, [perk.data.officialUrl]).length) throw Error("unsafe-link");
         await publishPerk(tx, { slug: perk.slug, data: result.data, status: status.data as Status,
-          reason: note || proposal.reason, existing: perk, actor: "reviewer", verifiedAt: new Date() });
+          reason: note || proposal.reason, existing: perk, actor: "reviewer", verifiedAt: new Date(), idempotencyKey: `proposal:${id}` });
       } else if (decision !== "dismiss") throw Error("invalid");
       await tx`update proposals set state=${decision === "accept" ? "applied" : "dismissed"},
-        decision=${note || null}, decided_at=now() where id=${id}`;
+        decision=${note || null}, review_key=${requestKey}, decided_at=now() where id=${id}`;
       await tx`insert into audit_log (actor,action,object_type,object_id,summary)
         values ('admin',${decision === "accept" ? "proposal.accept" : "proposal.dismiss"},'perk',${proposal.slug},
           ${tx.json({ proposalId: id, baseVersion: proposal.base_version, status: decision === "accept" ? status.data : null })})`;

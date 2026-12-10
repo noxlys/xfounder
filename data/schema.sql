@@ -38,6 +38,11 @@ $$;
 drop trigger if exists perk_versions_append_only on perk_versions;
 create trigger perk_versions_append_only before update or delete on perk_versions
   for each row execute function prevent_perk_version_mutation();
+create table if not exists publication_receipts (
+  key text primary key, slug text not null, version int not null,
+  created_at timestamptz not null default now(),
+  foreign key (slug, version) references perk_versions(slug, version)
+);
 create table if not exists candidates (
   id uuid primary key default gen_random_uuid(), item_key text not null unique,
   source_id text references sources(id), url text not null, title text, notes text,
@@ -119,3 +124,5 @@ alter table pipeline_metrics add constraint pipeline_metrics_outcome_check
 alter table candidates add column if not exists prefill_at timestamptz;
 alter table candidates add column if not exists prefill_attempts int not null default 0;
 alter table candidates add column if not exists prefill_error text;
+alter table candidates add column if not exists review_key text;
+alter table proposals add column if not exists review_key text;

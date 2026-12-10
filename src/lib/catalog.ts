@@ -123,11 +123,19 @@ export const slugKey = (input: string) => input.normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100);
 
 export async function publishPerk(tx: Transaction, {
-  slug, data, status, reason, actor, existing, verifiedAt,
+  slug, data, status, reason, actor, existing, verifiedAt, idempotencyKey,
 }: {
   slug: string; data: PerkData; status: Status; reason: string; actor: string;
-  existing?: Perk; verifiedAt?: Date;
+  existing?: Perk; verifiedAt?: Date; idempotencyKey?: string;
 }) {
+  if (idempotencyKey) {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
+    const [receipt] = await tx<{ slug: string; version: number }[]>`select slug,version from publication_receipts where key=${idempotencyKey}`;
+    if (receipt) {
+      if (receipt.slug !== slug) throw Error("幂等键已用于其他福利");
+      return receipt.version;
+    }
+  }
   // Machine transitions reuse the validated published payload.
   if (actor !== "system") {
     data = perkSchema.parse(data);
@@ -142,7 +150,10 @@ export async function publishPerk(tx: Transaction, {
   const next = effectiveStatus(data, status);
   const version = (existing?.version ?? 0) + 1;
   const diff = existing ? changes({ ...existing.data, status: existing.status }, { ...data, status: next }) : {};
-  if (existing && !Object.keys(diff).length && existing.reason === reason && !verifiedAt) return;
+  if (existing && !Object.keys(diff).length && existing.reason === reason && !verifiedAt) {
+    if (idempotencyKey) await tx`insert into publication_receipts (key,slug,version) values (${idempotencyKey},${slug},${existing.version})`;
+    return existing.version;
+  }
   const verified = verifiedAt ?? existing?.verified_at ?? null;
   const verifiedBy = verifiedAt ? "human" : existing?.verified_by ?? null;
   const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at
@@ -169,4 +180,6 @@ export async function publishPerk(tx: Transaction, {
       select identity, slug, ${`v${version}`}, ${`${data.title} · ${reason}`} from bookmarks where slug = ${slug}
       on conflict do nothing`;
   }
+  if (idempotencyKey) await tx`insert into publication_receipts (key,slug,version) values (${idempotencyKey},${slug},${version})`;
+  return version;
 }

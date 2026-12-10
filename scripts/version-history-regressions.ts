@@ -40,7 +40,30 @@ try {
   await assert.rejects(scoped`update perk_versions set reason='overwritten' where slug=${slug} and version=1`);
   await assert.rejects(scoped`delete from perk_versions where slug=${slug} and version=1`);
   assert.equal((await scoped`select reason from perk_versions where slug=${slug} and version=1`)[0].reason, "首次收录");
+  const [current] = await scoped<Perk[]>`select * from perks where slug=${slug}`;
+  await scoped`insert into bookmarks (identity,slug) values ('fixture-subscriber',${slug})`;
+  const key = `concurrent:${randomUUID()}`;
+  const results = await Promise.all(Array.from({ length: 5 }, () => scoped.begin((tx) => publishPerk(tx, {
+    slug, data: { ...data, summary: "Updated once under concurrent replay" }, status: "active", reason: "Idempotent update",
+    actor: "reviewer", existing: current, verifiedAt: new Date(), idempotencyKey: key,
+  }))));
+  assert.deepEqual(results, [4, 4, 4, 4, 4]);
+  assert.equal((await scoped`select version from perk_versions where slug=${slug}`).length, 4);
+  assert.equal((await scoped`select id from notices where slug=${slug}`).length, 1);
+  assert.equal((await scoped`select key from publication_receipts where key=${key}`).length, 1);
+  await assert.rejects(scoped.begin((tx) => publishPerk(tx, {
+    slug: "another-benefit", data, status: "active", reason: "Conflict", actor: "reviewer", idempotencyKey: key,
+  })), /幂等键/);
+  const rolledBack = `rollback:${randomUUID()}`;
+  await assert.rejects(scoped.begin(async (tx) => {
+    const [latest] = await tx<Perk[]>`select * from perks where slug=${slug} for update`;
+    await publishPerk(tx, { slug, data, status: "active", reason: "Must roll back", actor: "reviewer", existing: latest, idempotencyKey: rolledBack });
+    throw Error("fixture rollback");
+  }), /fixture rollback/);
+  assert.equal((await scoped`select key from publication_receipts where key=${rolledBack}`).length, 0);
+  assert.equal((await scoped`select version from perk_versions where slug=${slug}`).length, 4);
   console.log("PASS version history: create, expire, recovery, actor, reason, evidence, append-only guard");
+  console.log("PASS publication idempotency: concurrent replay reuses version and notice, key conflict rejected, receipts roll back atomically");
 } finally {
   await scoped.end();
   await admin.unsafe(`drop schema if exists ${schema} cascade`);
