@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { publishPerk, slugKey } from "@/lib/catalog";
@@ -167,5 +168,46 @@ export async function disableSource(id: string) {
     if (source) await tx`insert into audit_log (actor,action,object_type,object_id,summary)
       values ('admin','source.disable','source',${id},'{}'::jsonb)`;
   });
+  adminResult("saved");
+}
+
+export async function saveCollection(form: FormData) {
+  await requireAdmin();
+  const slug = slugKey(text(form, "slug"));
+  const title = text(form, "title").slice(0, 120);
+  const description = text(form, "description").slice(0, 1000);
+  const items = [...new Set(text(form, "items").split(/\r?\n/).map((item) => item.trim()).filter(Boolean))].slice(0, 50);
+  const published = form.get("published") === "on";
+  if (!slug || !title || !description || !items.length) adminResult("invalid");
+  await sql.begin(async (tx) => {
+    const found = await tx<{ slug: string }[]>`select slug from perks where slug in ${tx(items)}`;
+    if (found.length !== items.length) throw Error("collection-items");
+    const [previous] = await tx<{ slug: string }[]>`select slug from perk_collections where slug=${slug} for update`;
+    await tx`insert into perk_collections (slug,title,description,items,published)
+      values (${slug},${title},${description},${tx.array(items)},${published})
+      on conflict (slug) do update set title=excluded.title,description=excluded.description,
+        items=excluded.items,published=excluded.published,updated_at=now()`;
+    await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin',${previous ? "collection.update" : "collection.create"},'collection',${slug},
+        ${tx.json({ itemCount: items.length, published })})`;
+  }).catch((error) => {
+    if (error instanceof Error && error.message === "collection-items") adminResult("collection-items");
+    throw error;
+  });
+  revalidatePath("/collections");
+  revalidatePath(`/collections/${slug}`);
+  adminResult("saved");
+}
+
+export async function deleteCollection(slug: string) {
+  await requireAdmin();
+  const id = slugKey(slug);
+  if (!id) adminResult("invalid");
+  await sql.begin(async (tx) => {
+    const [collection] = await tx<{ slug: string }[]>`delete from perk_collections where slug=${id} returning slug`;
+    if (collection) await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin','collection.delete','collection',${id},'{}'::jsonb)`;
+  });
+  revalidatePath("/collections");
   adminResult("saved");
 }

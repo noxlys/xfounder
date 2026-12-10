@@ -225,3 +225,4 @@ blockquote a { color: var(--muted); font-size: 13px; }
 @media (max-width: 570px) { .wrap { padding-left: 15px; padding-right: 15px; } .page-heading { align-items: flex-start; gap: 10px; } .detail-heading { grid-template-columns: auto 1fr; } .detail-heading > .status { grid-column: 2; justify-self: start; } .detail-grid { grid-template-columns: 1fr; } .detail-aside { position: static; } .cards { grid-template-columns: 1fr; } .filter-grid, .field-pair { grid-template-columns: 1fr; } .nav-search { max-width: 42vw; } .button { min-height: 42px; } input, textarea, select { font-size: 16px; } }
 .tag-quick a small { color: inherit; opacity: .7; }
 .tag-row a small { margin-left: 4px; font-size: 11px; }
+.collection-summary { display: grid; gap: 7px; text-decoration: none; } .collection-summary span { color: var(--muted); } .collection-summary small { justify-self: start; }

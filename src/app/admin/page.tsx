@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { displayKinds, displayStatuses, sourceTypes } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
-import { adminLogin, adminLogout, disableSource, reviewCandidate, reviewProposal, saveSource } from "./actions";
+import { adminLogin, adminLogout, deleteCollection, disableSource, reviewCandidate, reviewProposal, saveCollection, saveSource } from "./actions";
 import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ const messages: Record<string, string> = {
   duplicate: "发布地址或官方链接已存在。填入已有条目的 URL 短名后选择合并。",
   reason: "请填写驳回原因。", json: "JSON 格式有误。",
   "unsafe-link": "发现未信任的外部链接。请使用同域链接，或将经过核验的域名加入 ALLOWED_EXTERNAL_DOMAINS。",
+  "collection-items": "合集中的福利短名必须全部存在。",
 };
 
 function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ field: string; quote: string }> }) {
@@ -64,8 +65,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
 
-  const active = ["proposals", "sources", "audit"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources, audit] = await Promise.all([
+  const active = ["proposals", "sources", "audit", "collections"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources, audit, collections] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
@@ -75,6 +76,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sql<Source[]>`select * from sources order by name`,
     sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
       summary: Record<string, unknown>; created_at: Date }[]>`select * from audit_log order by created_at desc limit 100`,
+    sql<{ slug: string; title: string; description: string; items: string[]; published: boolean }[]>`select * from perk_collections order by updated_at desc`,
   ]);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <div className="wrap content-page">
@@ -82,7 +84,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
+    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -126,6 +128,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {source.last_error && <p role="status">{source.last_error}</p>}<SourceForm source={source}/>
         {source.enabled && <form action={disableSource.bind(null, source.id)}><button className="button quiet">停用来源</button></form>}</details>)}
     </div>}
+    {active === "collections" && <div className="admin-list"><details className="panel"><summary>新建福利合集</summary><CollectionForm/></details>
+      {collections.map((collection) => <details className="panel" key={collection.slug}><summary>{collection.title}<small>{collection.published ? "已发布" : "草稿"} · {collection.items.length} 项</small></summary>
+        <CollectionForm collection={collection}/><form action={deleteCollection.bind(null, collection.slug)}>
+          <button className="button quiet" type="submit">删除合集</button></form></details>)}
+    </div>}
     {active === "audit" && <div className="panel"><h2>最近 100 条审核操作</h2>{audit.length ? <div className="table-scroll"><table>
       <thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>摘要</th></tr></thead>
       <tbody>{audit.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
@@ -133,4 +140,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         <td><code>{JSON.stringify(entry.summary)}</code></td></tr>)}</tbody>
     </table></div> : <Empty>尚无审核操作记录。</Empty>}</div>}
   </div>;
+}
+
+function CollectionForm({ collection }: { collection?: { slug: string; title: string; description: string; items: string[]; published: boolean } }) {
+  return <form className="stacked-form" action={saveCollection}>
+    <div className="field-pair"><label>短名<input name="slug" required maxLength={100} defaultValue={collection?.slug}/></label>
+      <label>名称<input name="title" required maxLength={120} defaultValue={collection?.title}/></label></div>
+    <label>合集说明<textarea name="description" required maxLength={1000} rows={3} defaultValue={collection?.description}/></label>
+    <label>福利短名（每行一项，顺序即展示顺序，最多 50 项）<textarea name="items" required rows={8} defaultValue={collection?.items.join("\n")}/></label>
+    <label className="checkbox"><input type="checkbox" name="published" defaultChecked={collection?.published ?? false}/>公开发布</label>
+    <button className="button primary" type="submit">保存合集</button>
+  </form>;
 }

@@ -82,6 +82,15 @@ create table if not exists audit_log (
   created_at timestamptz not null default now()
 );
 create index if not exists audit_log_created_idx on audit_log (created_at desc);
+create table if not exists perk_collections (
+  slug text primary key,
+  title text not null,
+  description text not null default '',
+  items text[] not null default '{}',
+  published boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
 alter table candidates add column if not exists prefill_at timestamptz;
 alter table candidates add column if not exists prefill_attempts int not null default 0;
 alter table candidates add column if not exists prefill_error text;
