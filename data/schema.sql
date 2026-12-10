@@ -72,6 +72,16 @@ create unique index if not exists subscriptions_recipient_idx on subscriptions (
 create table if not exists request_limits (
   key text primary key, hits integer not null, renew_at timestamptz not null
 );
+create table if not exists audit_log (
+  id bigint generated always as identity primary key,
+  actor text not null,
+  action text not null,
+  object_type text not null,
+  object_id text not null,
+  summary jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index if not exists audit_log_created_idx on audit_log (created_at desc);
 alter table candidates add column if not exists prefill_at timestamptz;
 alter table candidates add column if not exists prefill_attempts int not null default 0;
 alter table candidates add column if not exists prefill_error text;

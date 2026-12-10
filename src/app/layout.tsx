@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, Bookmark, Plus, Radio, Search } from "lucide-react";
 import { siteUrl } from "@/lib/identity";
+import { RegisterServiceWorker } from "@/components/register-service-worker";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,11 +10,13 @@ export const metadata: Metadata = {
   title: { default: "xFounder · 开发者福利雷达", template: "%s | xFounder" },
   description: "跟踪开源计划、AI Token、云 Credits、黑客松与 Meetup。每条福利都提供官网来源与核验记录。",
   icons: { icon: "/icon.svg" },
+  manifest: "/manifest.webmanifest",
   alternates: { types: { "application/rss+xml": "/rss" } },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return <html lang="zh-CN"><body>
+    <RegisterServiceWorker />
     <a className="skip-link" href="#main">跳到内容</a>
     <header className="topbar"><div className="wrap top-inner">
       <Link className="brand" href="/"><span className="brand-icon" aria-hidden>✕</span>xFounder</Link>

@@ -1,0 +1,59 @@
+# 数据库备份、迁移与恢复
+
+应用数据位于 PostgreSQL。备份文件包含投稿、审核记录、订阅者邮箱和福利快照，必须按生产数据保护规则存放、传输和设置访问权限。不要把备份提交到 Git。
+
+## 备份
+
+部署前确认 `DATABASE_URL` 指向目标数据库，并保存 PostgreSQL 客户端版本：
+
+```sh
+pg_dump --version
+pg_dump --format=custom --no-owner --file="xfounder-$(date -u +%Y%m%dT%H%M%SZ).dump" "$DATABASE_URL"
+```
+
+使用受控的秘密管理器提供 `DATABASE_URL`，不要把连接串写进命令历史或工单。将备份复制到加密、限制访问的异地存储，并记录文件大小、校验和、备份时间和数据库版本。
+
+## 迁移
+
+当前数据库结构由 `data/schema.sql` 中幂等的 `CREATE TABLE/ALTER TABLE` 语句维护；初次安装及向后兼容的结构补齐通过 `npm run db:setup` 执行。部署前先备份，再在预发布数据库执行迁移并检查应用读写。
+
+```sh
+npm ci
+npm run check
+npm run build
+npm run db:setup
+```
+
+`db:setup` 会同步已维护的种子标签和补齐 schema，不会覆盖已审核福利的其他字段。数据库 schema 发生不兼容变更时，应先补充向前兼容迁移和回滚方案，再发布依赖新结构的应用版本。
+
+## 非生产恢复演练
+
+以下命令只针对一次性本地数据库。仓库 Compose 将 Postgres 暴露在本机 `55432` 端口：
+
+```sh
+docker compose up -d --wait db
+createdb -h 127.0.0.1 -p 55432 -U xfounder xfounder_restore_drill
+export RESTORE_DATABASE_URL='postgres://xfounder:xfounder@127.0.0.1:55432/xfounder_restore_drill'
+pg_restore --clean --if-exists --no-owner --dbname="$RESTORE_DATABASE_URL" ./xfounder-backup.dump
+```
+
+不要将演练连接串或数据库名称替换成生产目标。恢复后核对关键表行数、发布版本最大值、订阅配置和数据源，再启动应用与任务进程做只读检查：
+
+```sh
+psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -c "select count(*) as perks, max(version) as latest_version from perks"
+psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -c "select count(*) as subscriptions from subscriptions"
+psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -c "select count(*) as sources, count(*) filter (where enabled) as enabled_sources from sources"
+```
+
+确认福利条目和 `perk_versions` 的版本关联完整、订阅过滤条件仍为 JSON、数据源启用状态合理，并可正常打开目录、详情和审核台。记录恢复耗时、校验结果及所用备份；演练完成后移除一次性库：
+
+```sh
+dropdb -h 127.0.0.1 -p 55432 -U xfounder xfounder_restore_drill
+```
+
+## 失败处理与恢复点
+
+- 迁移或部署失败时，先停止 worker，保留应用日志和失败时间，避免并行写入继续扩大差异。
+- 优先修复并重新执行向前兼容的迁移。只有确认应用版本与 schema 无法兼容时，才在维护窗口恢复最近一次一致性备份，并记录恢复点之后需要重放的操作。
+- 恢复前核对目标主机、数据库名和备份校验和；恢复后再启用 worker、订阅投递和外部写入。
+- 定期演练完整恢复。备份保留时长、加密密钥轮换和异地副本由部署环境的运营策略确定。

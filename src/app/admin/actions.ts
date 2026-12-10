@@ -7,7 +7,9 @@ import { z } from "zod";
 import { publishPerk, slugKey } from "@/lib/catalog";
 import { sql, rateLimit } from "@/lib/db";
 import { clientRateKey, enableAdmin, isAdmin } from "@/lib/identity";
-import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, type Perk, type Status } from "@/lib/model";
+import { untrustedPerkLinks } from "@/lib/link-safety";
+import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, verificationEvidenceMissing,
+  type Perk, type Status } from "@/lib/model";
 import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
 
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
@@ -44,6 +46,8 @@ export async function reviewCandidate(id: string, form: FormData) {
       if (decision === "reject") {
         if (!note) throw Error("reason");
         await tx`update candidates set state='rejected', decision=${note}, decided_at=now() where id=${id}`;
+        await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+          values ('admin','candidate.reject','candidate',${id},${tx.json({ decision: "rejected" })})`;
         return;
       }
       const result = perkSchema.safeParse(parsed);
@@ -59,6 +63,11 @@ export async function reviewCandidate(id: string, form: FormData) {
           }
         }
       }
+      const missingEvidence = verificationEvidenceMissing(data);
+      if (missingEvidence.length) throw Error(`evidence:${missingEvidence.join(",")}`);
+      const [source] = candidate.source_id ? await tx<{ url: string }[]>`select url from sources where id=${candidate.source_id}` : [];
+      const untrusted = untrustedPerkLinks(data, [candidate.url, ...(source ? [source.url] : [])]);
+      if (untrusted.length) throw Error("unsafe-link");
       if (!slug) slug = slugKey(data.title) || randomUUID();
       await tx`select pg_advisory_xact_lock(892661)`;
       const [existing] = await tx<Perk[]>`select * from perks where slug=${slug} for update`;
@@ -69,10 +78,15 @@ export async function reviewCandidate(id: string, form: FormData) {
         actor: "reviewer", verifiedAt: new Date(), existing });
       await tx`update candidates set state=${existing ? "merged" : "approved"}, published_slug=${slug},
         decision=${note || null}, decided_at=now() where id=${id}`;
+      await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+        values ('admin',${existing ? "candidate.merge" : "candidate.publish"},'perk',${slug},
+          ${tx.json({ candidateId: id, version: (existing?.version ?? 0) + 1, status: state.data })})`;
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
-    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || ["duplicate", "stale", "reason"].includes(message) ? message : "invalid");
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message.startsWith("evidence:")
+      || message === "unsafe-link"
+      || ["duplicate", "stale", "reason"].includes(message) ? message : "invalid");
   }
   adminResult("saved");
 }
@@ -97,15 +111,23 @@ export async function reviewProposal(id: string, form: FormData) {
         if (fields != null && (typeof fields !== "object" || Array.isArray(fields))) throw Error("invalid");
         const result = perkSchema.safeParse({ ...perk.data, ...(fields ?? proposal.patch) });
         if (!result.success) throw Error(`字段有误：${result.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
+        const missingEvidence = verificationEvidenceMissing(result.data);
+        if (missingEvidence.length) throw Error(`evidence:${missingEvidence.join(",")}`);
+        if (untrustedPerkLinks(result.data, [perk.data.officialUrl]).length) throw Error("unsafe-link");
         await publishPerk(tx, { slug: perk.slug, data: result.data, status: status.data as Status,
           reason: note || proposal.reason, existing: perk, actor: "reviewer", verifiedAt: new Date() });
       } else if (decision !== "dismiss") throw Error("invalid");
       await tx`update proposals set state=${decision === "accept" ? "applied" : "dismissed"},
         decision=${note || null}, decided_at=now() where id=${id}`;
+      await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+        values ('admin',${decision === "accept" ? "proposal.accept" : "proposal.dismiss"},'perk',${proposal.slug},
+          ${tx.json({ proposalId: id, baseVersion: proposal.base_version, status: decision === "accept" ? status.data : null })})`;
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
-    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message === "stale" ? message : "invalid");
+    adminResult(message.startsWith("字段有误") || message === "证据与快照不一致" || message.startsWith("evidence:")
+      || message === "unsafe-link"
+      || message === "stale" ? message : "invalid");
   }
   adminResult("saved");
 }
@@ -121,18 +143,29 @@ export async function saveSource(form: FormData) {
   const trust = z.number().int().min(1).max(5).safeParse(Number(form.get("trust")));
   if (!id || !name || !url.success || !type.success || !interval.success || !trust.success) adminResult("invalid");
   const enabled = form.get("enabled") === "on";
-  await sql`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes,enabled)
-    values (${id},${name},${type.data},${url.data},${text(form,"vendor").slice(0,100) || null},
-      ${kind.success ? kind.data : null},${trust.data},${interval.data},${enabled})
-    on conflict (id) do update set name=excluded.name,type=excluded.type,url=excluded.url,vendor=excluded.vendor,
-      kind=excluded.kind,trust=excluded.trust,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,
-      next_run_at=now(), lease_token=null, lease_until=null,
-      inventory=case when sources.url<>excluded.url or sources.type<>excluded.type then '[]'::jsonb else sources.inventory end`;
+  await sql.begin(async (tx) => {
+    const [existing] = await tx<{ id: string }[]>`select id from sources where id=${id} for update`;
+    await tx`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes,enabled)
+      values (${id},${name},${type.data},${url.data},${text(form,"vendor").slice(0,100) || null},
+        ${kind.success ? kind.data : null},${trust.data},${interval.data},${enabled})
+      on conflict (id) do update set name=excluded.name,type=excluded.type,url=excluded.url,vendor=excluded.vendor,
+        kind=excluded.kind,trust=excluded.trust,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,
+        next_run_at=now(), lease_token=null, lease_until=null,
+        inventory=case when sources.url<>excluded.url or sources.type<>excluded.type then '[]'::jsonb else sources.inventory end`;
+    await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin',${existing ? "source.update" : "source.create"},'source',${id},
+        ${tx.json({ name, type: type.data, enabled, intervalMinutes: interval.data })})`;
+  });
   adminResult("saved");
 }
 
 export async function disableSource(id: string) {
   await requireAdmin();
-  await sql`update sources set enabled=false, lease_token=null, lease_until=null where id=${id}`;
+  await sql.begin(async (tx) => {
+    const [source] = await tx<{ id: string }[]>`update sources set enabled=false, lease_token=null, lease_until=null
+      where id=${id} and enabled=true returning id`;
+    if (source) await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin','source.disable','source',${id},'{}'::jsonb)`;
+  });
   adminResult("saved");
 }

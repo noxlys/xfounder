@@ -14,7 +14,28 @@ const messages: Record<string, string> = {
   stale: "这条记录已更新。请刷新并核对当前版本，旧提议可以忽略。",
   duplicate: "发布地址或官方链接已存在。填入已有条目的 URL 短名后选择合并。",
   reason: "请填写驳回原因。", json: "JSON 格式有误。",
+  "unsafe-link": "发现未信任的外部链接。请使用同域链接，或将经过核验的域名加入 ALLOWED_EXTERNAL_DOMAINS。",
 };
+
+function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ field: string; quote: string }> }) {
+  const visible = body.slice(0, 18000);
+  const ranges = evidence.flatMap((item) => {
+    const quote = item.quote.trim();
+    if (!quote) return [];
+    const start = visible.toLocaleLowerCase().indexOf(quote.toLocaleLowerCase());
+    return start < 0 ? [] : [{ start, end: start + quote.length, field: item.field }];
+  }).sort((a, b) => a.start - b.start || b.end - a.end);
+  const segments: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const [index, range] of ranges.entries()) {
+    if (range.start < cursor) continue;
+    if (range.start > cursor) segments.push(visible.slice(cursor, range.start));
+    segments.push(<mark key={`${range.start}-${index}`} title={`原文证据：${range.field}`}>{visible.slice(range.start, range.end)}</mark>);
+    cursor = range.end;
+  }
+  segments.push(visible.slice(cursor));
+  return <pre className="snapshot">{segments}</pre>;
+}
 
 function SourceForm({ source }: { source?: Source }) {
   return <form className="stacked-form" action={saveSource}>
@@ -42,8 +63,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
 
-  const active = ["proposals", "sources"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources] = await Promise.all([
+  const active = ["proposals", "sources", "audit"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources, audit] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
@@ -51,13 +72,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         left join snapshots s on s.id=q.snapshot_id where q.state='pending'
         order by (p.status='suspect') desc, p.reports desc, q.created_at desc limit 30`,
     sql<Source[]>`select * from sources order by name`,
+    sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
+      summary: Record<string, unknown>; created_at: Date }[]>`select * from audit_log order by created_at desc limit 100`,
   ]);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <div className="wrap content-page">
     <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
-    {notice && <div role="status" className="notice">{notice}</div>}
-    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length]].map(([key, label, count]) =>
+    {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
+      ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
+    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list">
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -67,7 +91,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         return <details className="panel" key={c.id}><summary>{c.title || new URL(c.url).hostname}<small>{c.source_id ?? "用户投稿"} · {moment(c.created_at)}</small></summary>
           <div className="review-grid"><div><h3>原始资料</h3><a href={c.url} target="_blank" rel="noopener noreferrer">{c.url}</a>
             {c.notes && <p>{c.notes}</p>}{c.prefill_error && <p>预填失败：{c.prefill_error}</p>}{c.match_slug && <p>疑似重复：<Link href={`/p/${c.match_slug}`}>{c.match_slug}</Link></p>}
-            {c.body && <pre className="snapshot">{c.body.slice(0, 18000)}</pre>}</div>
+            {c.body && <EvidenceSnapshot body={c.body} evidence={c.extracted.evidence ?? []}/>}</div>
           <form action={reviewCandidate.bind(null, c.id)} className="stacked-form">
             <label>福利字段与原文证据<textarea name="payload" rows={15} defaultValue={JSON.stringify(template, null, 2)} spellCheck={false}/></label>
             <div className="field-pair"><label>URL 短名<input name="slug" defaultValue={c.match_slug ?? ""} placeholder="留空从标题生成"/></label>
@@ -85,7 +109,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
           {Object.keys(q.patch).length > 0 && <dl className="diff">{Object.entries(q.patch).filter(([key]) => key !== "evidence").map(([key, value]) =>
             <div key={key}><dt>{key}</dt><dd>{JSON.stringify(q.data[key])} → {JSON.stringify(value)}</dd></div>)}</dl>}
-          {q.body && <pre className="snapshot">{q.body.slice(0, 18000)}</pre>}</div>
+          {q.body && <EvidenceSnapshot body={q.body} evidence={q.patch.evidence ?? []}/>}</div>
           <form className="stacked-form" action={reviewProposal.bind(null, q.id)}>
             <label>修订字段<textarea name="patch" rows={9} defaultValue={JSON.stringify(q.patch, null, 2)} spellCheck={false}/></label>
             <label>复核后状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>
@@ -101,5 +125,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {source.last_error && <p role="status">{source.last_error}</p>}<SourceForm source={source}/>
         {source.enabled && <form action={disableSource.bind(null, source.id)}><button className="button quiet">停用来源</button></form>}</details>)}
     </div>}
+    {active === "audit" && <div className="panel"><h2>最近 100 条审核操作</h2>{audit.length ? <div className="table-scroll"><table>
+      <thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>摘要</th></tr></thead>
+      <tbody>{audit.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
+        <td>{entry.actor}</td><td>{entry.action}</td><td>{entry.object_type}: {entry.object_id}</td>
+        <td><code>{JSON.stringify(entry.summary)}</code></td></tr>)}</tbody>
+    </table></div> : <Empty>尚无审核操作记录。</Empty>}</div>}
   </div>;
 }

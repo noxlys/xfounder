@@ -8,13 +8,13 @@ import { getIdentity, siteUrl } from "@/lib/identity";
 import { closedStatus, displayAudiences, displayKinds, eventKind } from "@/lib/model";
 import { canApply, moment, PerkCard, since, StatusBadge, VendorMark } from "@/components/ui";
 import { tagName } from "@/lib/tags";
-import { bookmark, feedback } from "@/app/actions";
+import { bookmark, correctPerk, feedback } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
 const verification = { human: "人工", auto: "自动巡检", community: "社区确认" };
 const evidenceLabels = { official: "官方资料", value: "福利价值", eligibility: "资格", deadline: "截止", status: "状态",
   opensAt: "开放日期", startsAt: "活动开始", endsAt: "活动结束" };
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ feedback?: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ feedback?: string; correction?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const perk = await getPerk((await params).slug);
@@ -39,13 +39,19 @@ export default async function Detail({ params, searchParams }: Props) {
   ];
   const structured = event ? {
     "@context": "https://schema.org", "@type": "Event", name: data.title, description: data.summary,
-    startDate: data.startsAt, endDate: data.endsAt, url: `${siteUrl()}/p/${slug}`,
-    location: data.mode === "online" ? { "@type": "VirtualLocation", url: data.officialUrl }
-      : { "@type": "Place", address: data.city },
+    ...(data.startsAt ? { startDate: data.startsAt } : {}),
+    ...(data.endsAt ? { endDate: data.endsAt } : {}),
+    url: `${siteUrl()}/p/${slug}`,
+    ...(status !== "paused" ? { eventStatus: "https://schema.org/EventScheduled" } : {}),
+    ...(data.mode === "online" ? { location: { "@type": "VirtualLocation", url: data.officialUrl } }
+      : data.city ? { location: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: data.city } } } : {}),
   } : {
     "@context": "https://schema.org", "@type": "Offer", name: data.title, description: data.summary,
-    url: data.officialUrl, availability: closedStatus(status) ? "https://schema.org/Discontinued" : undefined,
-    validThrough: data.deadline,
+    url: data.officialUrl,
+    availability: closedStatus(status) ? "https://schema.org/Discontinued"
+      : status === "upcoming" ? "https://schema.org/PreOrder"
+        : ["paused", "suspect"].includes(status) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+    ...(data.deadline && data.evidence.some((item) => item.field === "deadline") ? { validThrough: data.deadline } : {}),
   };
   const messages = { saved: "已收到反馈。", limited: "同一条福利每 24 小时可反馈一次。", reason: "请为失效或变更选择原因。" };
   return <div className="wrap content-page detail-page">
@@ -58,7 +64,8 @@ export default async function Detail({ params, searchParams }: Props) {
       <aside className="detail-aside">
         <div className="panel claim-panel"><div className="field-title">福利价值</div><h2>{data.value ?? "以官方页面为准"}</h2>
           <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          {canApply(perk) && <a className="button primary" href={data.applyUrl} target="_blank" rel="noopener noreferrer">前往官方申请<ExternalLink size={16} aria-hidden/></a>}
+          {canApply(perk) && <a className="button primary" href={data.applyUrl} target="_blank" rel="noopener noreferrer">
+            前往官方申请 · {new URL(data.applyUrl).hostname}<ExternalLink size={16} aria-hidden/></a>}
           <div className="button-group"><form action={bookmark.bind(null, slug, "toggle", "detail")}><button className="button quiet"><Bookmark size={16} aria-hidden/>{saved ? "取消收藏" : "收藏福利"}</button></form>
             {saved && <form action={bookmark.bind(null, slug, "claim", "detail")}><button className="button quiet">{saved.claimed ? "取消已领取" : "标记已领取"}</button></form>}</div>
           {event && <Link className="button quiet" href={`/calendar.ics?slug=${encodeURIComponent(slug)}`}><CalendarDays size={16} aria-hidden/>导出活动</Link>}
@@ -90,6 +97,17 @@ export default async function Detail({ params, searchParams }: Props) {
         {data.steps.length > 0 && <section className="panel"><h2>领取步骤</h2><ol>{data.steps.map((step, i) => <li key={i}>{step}</li>)}</ol></section>}
         <section className="panel"><h2>原文证据</h2>
           {data.evidence.map((item, i) => <blockquote key={i}><p>{item.quote}</p><a href={item.url} target="_blank" rel="noopener noreferrer">{evidenceLabels[item.field]} · {new URL(item.url).hostname} <ArrowUpRight size={13} aria-hidden/></a></blockquote>)}
+        </section>
+        <section className="panel" id="correction"><h2>提交内容更正</h2>
+          <p>指出需要修正的字段并提供官方来源。建议会进入审核队列，不会直接修改已发布内容。</p>
+          <form action={correctPerk.bind(null, slug)} className="stacked-form">
+            <label>字段<input name="field" maxLength={40} required placeholder="例如 eligibility 或 deadline"/></label>
+            <label>建议内容<textarea name="value" maxLength={1000} required rows={3}/></label>
+            <label>官方来源链接<input name="source" type="url" required defaultValue={data.officialUrl}/></label>
+            <label className="honeypot" aria-hidden="true">留空<input name="address" tabIndex={-1} autoComplete="off"/></label>
+            {query.correction && <p role="status">{{sent:"更正建议已进入人工审核队列。",limited:"提交过于频繁，请稍后再试。",invalid:"请检查字段内容和官方来源链接。"}[query.correction] ?? ""}</p>}
+            <button className="button quiet" type="submit">提交更正建议</button>
+          </form>
         </section>
         <section className="panel"><h2><History size={18} aria-hidden/>变更历史</h2>
           <ul className="timeline">{history.map((entry) => <li key={entry.version}><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time>

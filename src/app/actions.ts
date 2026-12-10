@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { githubEnabled, signIn, signOut } from "@/auth";
 import { sql, rateLimit } from "@/lib/db";
@@ -51,6 +52,26 @@ export async function feedback(slug: string, form: FormData) {
   const result = await recordSignal(slug, feedbackIdentity, type, type === "works" ? null : reason, identity.signedIn);
   revalidatePath(href);
   redirect(`${href}?feedback=${result}#feedback`);
+}
+
+export async function correctPerk(slug: string, form: FormData) {
+  const field = String(form.get("field") ?? "");
+  const value = String(form.get("value") ?? "").trim().slice(0, 1000);
+  const source = publicUrl.safeParse(String(form.get("source") ?? "").trim());
+  if (!/^[a-zA-Z][a-zA-Z0-9]{0,39}$/.test(field) || !value || !source.success || form.get("address")) {
+    redirect(`/p/${encodeURIComponent(slug)}?correction=invalid#correction`);
+  }
+  const viewer = (await getIdentity(true))!;
+  if (!await rateLimit(await clientRateKey("correction", viewer.key), 5, 3600)) {
+    redirect(`/p/${encodeURIComponent(slug)}?correction=limited#correction`);
+  }
+  const [perk] = await sql<{ data: { title: string; officialUrl: string } }[]>`select data from perks where slug=${slug}`;
+  if (!perk) redirect("/perks");
+  const key = `correction:${slug}:${randomUUID()}`;
+  await sql`insert into candidates (item_key,url,title,notes,match_slug)
+    values (${key},${source.data},${perk.data.title},${`字段更正建议：${field} → ${value}`},${slug})`;
+  revalidatePath("/admin");
+  redirect(`/p/${encodeURIComponent(slug)}?correction=sent#correction`);
 }
 
 export async function bookmark(slug: string, mode: "toggle" | "claim", returnTo: "detail" | "me") {

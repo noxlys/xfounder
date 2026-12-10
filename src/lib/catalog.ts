@@ -6,11 +6,30 @@ import {
 import { tagName } from "./tags";
 
 export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
+const filterValues: Record<string, readonly string[]> = {
+  kind: ["program", "free_tier", "promo", "hackathon", "meetup", "grant"],
+  aud: ["everyone", "oss_maintainer", "student", "startup"],
+  region: ["global", "cn", "limited", "unknown"],
+  card: ["yes", "no"],
+  status: ["all", "active", "upcoming", "ending_soon", "suspect", "paused", "expired"],
+  sort: ["newest", "deadline", "value", "confirmed", "popular"],
+  mode: ["online", "onsite", "hybrid"],
+  view: ["list", "calendar", "city"],
+};
 export function readFilters(input: Record<string, string | string[] | undefined> | URLSearchParams): Filters {
-  return Object.fromEntries(queryKeys.map((key) => {
-    const value = input instanceof URLSearchParams ? input.get(key) : input[key];
-    return [key, typeof value === "string" ? value.trim().slice(0, 100) : undefined];
-  }));
+  const filters: Filters = {};
+  for (const key of queryKeys) {
+    const raw = input instanceof URLSearchParams ? input.get(key) : input[key];
+    if (typeof raw !== "string") continue;
+    const value = raw.trim().slice(0, 100);
+    if (!value) continue;
+    if (filterValues[key] && !filterValues[key]!.includes(value)) continue;
+    if ((key === "min" || key === "max") && (!/^\d{1,9}(?:\.\d{1,2})?$/.test(value) || !Number.isFinite(Number(value)))) continue;
+    if (key === "month" && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(value)) continue;
+    if (key === "page" && (!/^\d{1,5}$/.test(value) || Number(value) < 1)) continue;
+    filters[key] = value;
+  }
+  return filters;
 }
 export function queryString(filters: Filters) {
   const params = new URLSearchParams();
@@ -53,6 +72,7 @@ export async function listPerks(filters: Filters = {}, events = false) {
     .map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
   const time = (p: Perk) => Date.parse(p.data.deadline ?? (events ? p.data.startsAt : p.data.endsAt) ?? "") || Infinity;
   const sorting = filters.sort ?? (events ? "deadline" : "");
+  if (sorting === "newest") rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || a.slug.localeCompare(b.slug));
   if (sorting === "deadline") rows.sort((a, b) => time(a) - time(b));
   if (sorting === "value") rows.sort((a, b) => (b.data.valueUsd ?? -1) - (a.data.valueUsd ?? -1));
   if (sorting === "confirmed") rows.sort((a, b) => b.confirms - a.confirms);
@@ -78,8 +98,8 @@ export function alternatives(perk: Perk, catalog: Perk[]) {
   const score = (p: Perk) => Number(p.data.kind === perk.data.kind) * 4
     + p.data.audiences.filter((a) => perk.data.audiences.includes(a)).length * 2
     + p.data.tags.filter((tag) => perk.data.tags.includes(tag)).length;
-  return catalog.filter((p) => p.slug !== perk.slug && availableStatus(p.status))
-    .sort((a, b) => score(b) - score(a)).slice(0, 3);
+  return catalog.filter((p) => p.slug !== perk.slug && availableStatus(p.status) && score(p) > 0)
+    .sort((a, b) => score(b) - score(a) || a.slug.localeCompare(b.slug)).slice(0, 3);
 }
 
 export function changes(before: Record<string, unknown>, after: Record<string, unknown>) {

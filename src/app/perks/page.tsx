@@ -35,7 +35,7 @@ export default async function Perks({ searchParams }: { searchParams: Promise<Re
           {tags.map((tag) => <option key={tag} value={tag}>{tagName(tag)} · {tag}</option>)}</select></label>
         <label>参考价值（USD）<span className="field-pair"><input type="number" aria-label="最低价值" name="min" min="0" defaultValue={filters.min} placeholder="最低"/>
           <input type="number" aria-label="最高价值" name="max" min="0" defaultValue={filters.max} placeholder="最高"/></span></label>
-        <label>排序<select name="sort" defaultValue={filters.sort ?? ""}><option value="">最新收录</option><option value="deadline">即将截止</option>
+        <label>排序<select name="sort" defaultValue={filters.sort ?? "newest"}><option value="newest">最新收录</option><option value="deadline">即将截止</option>
           <option value="value">价值最高</option><option value="confirmed">确认最多</option><option value="popular">热度</option></select></label>
         <button className="button primary" type="submit">应用筛选</button>
       </form></aside>
