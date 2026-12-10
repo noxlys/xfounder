@@ -1,4 +1,14 @@
 services:
+  search:
+    image: getmeili/meilisearch:v1.60.1
+    profiles: [search]
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-local-development-search-key-change-me}
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - xfounder-search:/meili_data
   db:
     image: postgres:17-alpine
     environment:
@@ -16,3 +26,4 @@ services:
       retries: 15
 volumes:
   xfounder-db:
+  xfounder-search:

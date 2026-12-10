@@ -72,6 +72,10 @@ dropdb -h 127.0.0.1 -p 55432 -U xfounder xfounder_restore_drill
 
 ## 失败处理与恢复点
 
+Meilisearch 可使用 `MEILI_MASTER_KEY=<本机开发密钥> docker compose --profile search up -d search` 启动；默认绑定回环地址，Compose 默认密钥仅用于本地开发。生产使用私有网络或 HTTPS 服务与独立 API 密钥。应用配置 `MEILI_URL`、`MEILI_API_KEY`（本地 Compose 对应 master key）和可选 `MEILI_INDEX`。先运行 `npm run search:rebuild`，再启用 `SEARCH_PROVIDER=meilisearch` 并保持 worker 运行。`npm run search:index:check` 检查缺失、过期及额外文档，失败时重建。重建持有与 worker 相同的同步锁，通过临时索引原子交换；重建期间发布会积压待办，结束后自动续传。搜索服务超时或故障时使用 Postgres 降级；搜索命中最终都从数据库读取并执行状态过滤，过期和归档语义不会依赖陈旧索引。
+
+`npm run search:sync:check` 要求本机 `TEST_MEILI_URL`（默认 `http://127.0.0.1:57700`）上运行无密钥的一次性测试 Meilisearch；测试仅新建随机索引和 PostgreSQL schema，不发送通知，覆盖发布、更新、失效、归档、失败退避、数据库降级和原子重建。生产凭据不用于该检查。
+
 - 迁移或部署失败时，先停止 worker，保留应用日志和失败时间，避免并行写入继续扩大差异。
 - 优先修复并重新执行向前兼容的迁移。只有确认应用版本与 schema 无法兼容时，才在维护窗口恢复最近一次一致性备份，并记录恢复点之后需要重放的操作。
 - 恢复前核对目标主机、数据库名和备份校验和；恢复后再启用 worker、订阅投递和外部写入。

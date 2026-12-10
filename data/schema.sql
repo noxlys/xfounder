@@ -126,6 +126,19 @@ create table if not exists frontend_errors (
   created_at timestamptz not null default now()
 );
 create index if not exists frontend_errors_created_idx on frontend_errors (created_at desc);
+create table if not exists search_outbox (
+  id bigint generated always as identity primary key,
+  slug text not null,
+  version int not null,
+  attempts int not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  lease_until timestamptz,
+  processed_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  unique(slug,version)
+);
+create index if not exists search_outbox_pending_idx on search_outbox (next_attempt_at,id) where processed_at is null;
 create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
 create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
 alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;
