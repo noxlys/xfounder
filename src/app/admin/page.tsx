@@ -63,8 +63,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
 
-  const active = ["proposals", "sources"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources] = await Promise.all([
+  const active = ["proposals", "sources", "audit"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources, audit] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
@@ -72,6 +72,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         left join snapshots s on s.id=q.snapshot_id where q.state='pending'
         order by (p.status='suspect') desc, p.reports desc, q.created_at desc limit 30`,
     sql<Source[]>`select * from sources order by name`,
+    sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
+      summary: Record<string, unknown>; created_at: Date }[]>`select * from audit_log order by created_at desc limit 100`,
   ]);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <div className="wrap content-page">
@@ -79,7 +81,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length]].map(([key, label, count]) =>
+    <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list">
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -123,5 +125,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {source.last_error && <p role="status">{source.last_error}</p>}<SourceForm source={source}/>
         {source.enabled && <form action={disableSource.bind(null, source.id)}><button className="button quiet">停用来源</button></form>}</details>)}
     </div>}
+    {active === "audit" && <div className="panel"><h2>最近 100 条审核操作</h2>{audit.length ? <div className="table-scroll"><table>
+      <thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>摘要</th></tr></thead>
+      <tbody>{audit.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
+        <td>{entry.actor}</td><td>{entry.action}</td><td>{entry.object_type}: {entry.object_id}</td>
+        <td><code>{JSON.stringify(entry.summary)}</code></td></tr>)}</tbody>
+    </table></div> : <Empty>尚无审核操作记录。</Empty>}</div>}
   </div>;
 }

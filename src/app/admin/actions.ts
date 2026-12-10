@@ -46,6 +46,8 @@ export async function reviewCandidate(id: string, form: FormData) {
       if (decision === "reject") {
         if (!note) throw Error("reason");
         await tx`update candidates set state='rejected', decision=${note}, decided_at=now() where id=${id}`;
+        await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+          values ('admin','candidate.reject','candidate',${id},${tx.json({ decision: "rejected" })})`;
         return;
       }
       const result = perkSchema.safeParse(parsed);
@@ -76,6 +78,9 @@ export async function reviewCandidate(id: string, form: FormData) {
         actor: "reviewer", verifiedAt: new Date(), existing });
       await tx`update candidates set state=${existing ? "merged" : "approved"}, published_slug=${slug},
         decision=${note || null}, decided_at=now() where id=${id}`;
+      await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+        values ('admin',${existing ? "candidate.merge" : "candidate.publish"},'perk',${slug},
+          ${tx.json({ candidateId: id, version: (existing?.version ?? 0) + 1, status: state.data })})`;
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
@@ -114,6 +119,9 @@ export async function reviewProposal(id: string, form: FormData) {
       } else if (decision !== "dismiss") throw Error("invalid");
       await tx`update proposals set state=${decision === "accept" ? "applied" : "dismissed"},
         decision=${note || null}, decided_at=now() where id=${id}`;
+      await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+        values ('admin',${decision === "accept" ? "proposal.accept" : "proposal.dismiss"},'perk',${proposal.slug},
+          ${tx.json({ proposalId: id, baseVersion: proposal.base_version, status: decision === "accept" ? status.data : null })})`;
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid";
@@ -135,18 +143,29 @@ export async function saveSource(form: FormData) {
   const trust = z.number().int().min(1).max(5).safeParse(Number(form.get("trust")));
   if (!id || !name || !url.success || !type.success || !interval.success || !trust.success) adminResult("invalid");
   const enabled = form.get("enabled") === "on";
-  await sql`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes,enabled)
-    values (${id},${name},${type.data},${url.data},${text(form,"vendor").slice(0,100) || null},
-      ${kind.success ? kind.data : null},${trust.data},${interval.data},${enabled})
-    on conflict (id) do update set name=excluded.name,type=excluded.type,url=excluded.url,vendor=excluded.vendor,
-      kind=excluded.kind,trust=excluded.trust,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,
-      next_run_at=now(), lease_token=null, lease_until=null,
-      inventory=case when sources.url<>excluded.url or sources.type<>excluded.type then '[]'::jsonb else sources.inventory end`;
+  await sql.begin(async (tx) => {
+    const [existing] = await tx<{ id: string }[]>`select id from sources where id=${id} for update`;
+    await tx`insert into sources (id,name,type,url,vendor,kind,trust,interval_minutes,enabled)
+      values (${id},${name},${type.data},${url.data},${text(form,"vendor").slice(0,100) || null},
+        ${kind.success ? kind.data : null},${trust.data},${interval.data},${enabled})
+      on conflict (id) do update set name=excluded.name,type=excluded.type,url=excluded.url,vendor=excluded.vendor,
+        kind=excluded.kind,trust=excluded.trust,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,
+        next_run_at=now(), lease_token=null, lease_until=null,
+        inventory=case when sources.url<>excluded.url or sources.type<>excluded.type then '[]'::jsonb else sources.inventory end`;
+    await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin',${existing ? "source.update" : "source.create"},'source',${id},
+        ${tx.json({ name, type: type.data, enabled, intervalMinutes: interval.data })})`;
+  });
   adminResult("saved");
 }
 
 export async function disableSource(id: string) {
   await requireAdmin();
-  await sql`update sources set enabled=false, lease_token=null, lease_until=null where id=${id}`;
+  await sql.begin(async (tx) => {
+    const [source] = await tx<{ id: string }[]>`update sources set enabled=false, lease_token=null, lease_until=null
+      where id=${id} and enabled=true returning id`;
+    if (source) await tx`insert into audit_log (actor,action,object_type,object_id,summary)
+      values ('admin','source.disable','source',${id},'{}'::jsonb)`;
+  });
   adminResult("saved");
 }
