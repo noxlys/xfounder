@@ -14,6 +14,7 @@
     "catalog:report": "tsx scripts/catalog-report.ts",
     "catalog:duplicates": "tsx scripts/duplicates-report.ts",
     "search:check": "tsx scripts/search-regressions.ts",
+    "a11y:check": "playwright test --config=playwright.config.ts",
     "worker": "tsx scripts/worker.ts",
     "worker:once": "tsx scripts/worker.ts --once"
   },
@@ -34,9 +35,12 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "playwright": "^1.66.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   },
