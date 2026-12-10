@@ -44,3 +44,8 @@ npm run dev
 这版用单个 Next.js 应用、Postgres 和独立任务进程，`pg_trgm` 提供搜索，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、全站英文界面、Meilisearch、R2 和托管任务编排尚未交付。GitHub 和 Resend 需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
 
 运行 `npm run check` 和 `npm run build` 检查类型和生产构建。
+
+## 数据导出与目录报告
+
+- `GET /api/export` 下载 JSON 格式的公开福利目录（格式版本 1）；添加 `?format=csv` 下载 CSV。导出包含状态、核验时间和官方来源证据，不包含数据库快照正文或用户数据。归档条目不出现在公开导出中。
+- `npm run catalog:report` 从本地配置的数据库生成覆盖率与数据质量 Markdown 报告；添加 `-- --json` 输出机器可读 JSON。报告按福利类型、目标人群和地区统计，并列出未核验、7 天内截止及超过 30 天未核验的条目。
