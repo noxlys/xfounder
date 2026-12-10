@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const verification = { human: "人工", auto: "自动巡检", community: "社区确认" };
 const evidenceLabels = { official: "官方资料", value: "福利价值", eligibility: "资格", deadline: "截止", status: "状态",
   opensAt: "开放日期", startsAt: "活动开始", endsAt: "活动结束" };
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ feedback?: string; correction?: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ feedback?: string; correction?: string; historyPage?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const perk = await getPerk((await params).slug);
@@ -23,8 +23,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Detail({ params, searchParams }: Props) {
   const { slug } = await params;
-  const [perk, catalog, history, identity, query] = await Promise.all([
-    getPerk(slug), listPerks(), versions(slug), getIdentity(), searchParams,
+  const query = await searchParams;
+  const historyPage = Math.min(1000000, Math.max(1, Number.parseInt(query.historyPage ?? "1", 10) || 1));
+  const [perk, catalog, history, identity] = await Promise.all([
+    getPerk(slug), listPerks(), versions(slug, historyPage), getIdentity(),
   ]);
   if (!perk) notFound();
   const [saved] = identity ? await sql`select claimed from bookmarks where identity=${identity.key} and slug=${slug}` : [];
@@ -109,9 +111,22 @@ export default async function Detail({ params, searchParams }: Props) {
             <button className="button quiet" type="submit">提交更正建议</button>
           </form>
         </section>
-        <section className="panel"><h2><History size={18} aria-hidden/>变更历史</h2>
+        <section className="panel" id="history"><h2><History size={18} aria-hidden/>变更历史</h2>
           <ul className="timeline">{history.map((entry) => <li key={entry.version}><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time>
-            <span><strong>{entry.reason}</strong><small>版本 {entry.version} · {entry.actor === "system" ? "系统" : "人工审核"}</small></span></li>)}</ul>
+            <span><strong>{entry.reason}</strong><small>版本 {entry.version} · {entry.actor === "system" ? "系统" : "人工审核"}</small>
+              <StatusBadge status={entry.status}/>
+              {Object.keys(entry.diff).length > 0 && <details><summary>字段变化</summary><dl className="diff">{Object.entries(entry.diff).map(([field, change]) =>
+                <div key={field}><dt>{evidenceLabels[field as keyof typeof evidenceLabels] ?? field}</dt>
+                  <dd>{JSON.stringify(change.from)} → {JSON.stringify(change.to)}</dd></div>)}</dl></details>}
+              {entry.data.evidence.length > 0 && <details><summary>此版本的官方证据（{entry.data.evidence.length}）</summary><ul>
+                {entry.data.evidence.map((evidence, index) => <li key={`${evidence.field}-${index}`}><strong>{evidenceLabels[evidence.field]}</strong>
+                  <blockquote>{evidence.quote}</blockquote><a href={evidence.url} target="_blank" rel="noopener noreferrer">查看来源<span className="sr-only">（新窗口）</span></a>
+                </li>)}</ul></details>}
+            </span></li>)}</ul>
+          {(historyPage > 1 || history.length === 100) && <nav className="button-group" aria-label="历史分页">
+            {historyPage > 1 && <Link className="button quiet" href={`?historyPage=${historyPage - 1}#history`}>较新的记录</Link>}
+            {history.length === 100 && <Link className="button quiet" href={`?historyPage=${historyPage + 1}#history`}>更早的记录</Link>}
+          </nav>}
         </section>
       </div>
     </div>

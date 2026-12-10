@@ -86,11 +86,12 @@ export function searchText(data: PerkData) {
     ...data.tags.flatMap((tag) => [tag, tagName(tag)]), ...data.aliases].join(" "));
 }
 
-export async function versions(slug?: string) {
+export async function versions(slug?: string, page = 1) {
+  const offset = (Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1000000) - 1 : 0) * 100;
   return sql<{slug: string; version: number; data: PerkData; status: Status; reason: string; actor: string;
     diff: Record<string, { from: unknown; to: unknown }>; created_at: Date }[]>`
     select * from perk_versions where ${slug ? sql`slug = ${slug}` : sql`true`}
-    order by created_at desc, version desc limit 100
+    order by created_at desc, version desc limit 100 offset ${offset}
   `;
 }
 
