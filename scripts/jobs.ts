@@ -18,6 +18,13 @@ const closure = /applications? (?:are (?:now |currently )?closed|have closed)|no
 const perkWords = /\b(?:free|tokens?|credits?|discount|hackathon|meetup|scholarship|open.source|developer pack|grant)\b|免费|福利|额度|赠送|黑客松|开源|资助/i;
 const safeError = (error: unknown) => error instanceof Error ? error.message.slice(0, 240) : "任务执行失败";
 
+async function pipelineMetric(sourceId: string | null, pipeline: string, stage: string,
+  outcome: "success" | "failure" | "skipped" | "no_change", startedAt: number, itemCount = 0) {
+  await sql`insert into pipeline_metrics (source_id,pipeline,stage,outcome,elapsed_ms,item_count)
+    values (${sourceId},${pipeline},${stage},${outcome},${Math.max(0, Date.now() - startedAt)},${itemCount})`
+    .catch((error) => console.warn(`Pipeline metric unavailable: ${safeError(error)}`));
+}
+
 async function saveSnapshot(url: string, body: string) {
   const [row] = await sql<Snapshot[]>`
     insert into snapshots (url,hash,body) values (${url},${hash(body)},${body})
@@ -147,65 +154,128 @@ async function materialChange(perk: Perk, snapshot: Snapshot, previous?: Snapsho
   return { reason, status: suggested === "paused" ? "paused" as const : null, patch };
 }
 
-async function discover(source: Source) {
-  const response = await crawl(source.url);
-  const page = source.type === "html_watch" ? readPage(response.body) : null;
-  if (page && !/html/i.test(response.type)) throw new Error("官方页面响应类型不匹配");
-  if (page && page.text.length < 30) throw new Error("官方页面正文不足");
-  const rows: RawItem[] = source.type === "rss" ? rss(response.body, response.url)
-    : source.type === "ics" ? await calendar(response.body, response.url)
-      : source.type === "github_repo" ? githubList(response.body, response.url)
-        : [{ key: normalizeUrl(source.url), url: normalizeUrl(response.url), title: page!.title, text: page!.text }];
+export async function discover(source: Source, fetchPage: typeof crawl = crawl) {
+  const fetchStarted = Date.now();
+  let response: Awaited<ReturnType<typeof crawl>>;
+  try { response = await fetchPage(source.url); }
+  catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "fetch", "failure", fetchStarted);
+    throw error;
+  }
+  await pipelineMetric(source.id, "source_discovery", "fetch", "success", fetchStarted);
+  const parseStarted = Date.now();
+  let rows: RawItem[];
+  try {
+    const page = source.type === "html_watch" ? readPage(response.body) : null;
+    if (page && !/html/i.test(response.type)) throw new Error("官方页面响应类型不匹配");
+    if (page && page.text.length < 30) throw new Error("官方页面正文不足");
+    rows = source.type === "rss" ? rss(response.body, response.url)
+      : source.type === "ics" ? await calendar(response.body, response.url)
+        : source.type === "github_repo" ? githubList(response.body, response.url)
+          : [{ key: normalizeUrl(source.url), url: normalizeUrl(response.url), title: page!.title, text: page!.text }];
+    if (source.type === "github_repo" && rows.length === 0) throw new Error("未从清单识别到链接");
+    await pipelineMetric(source.id, "source_discovery", "parse", "success", parseStarted, rows.length);
+  } catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "parse", "failure", parseStarted);
+    throw error;
+  }
   const inventory = [...new Set(rows.map((item) => item.key))];
-  if (source.type === "github_repo" && inventory.length === 0) throw new Error("未从清单识别到链接");
   // A watched official URL that already has a published perk is handled by the freshness queue.
   const prior = new Set(source.inventory);
   const isList = source.type === "github_repo";
+  const filterStarted = Date.now();
   const viable = rows.filter((item) => source.type === "html_watch" || source.type === "ics" || Boolean(source.kind) || perkWords.test(item.title + " " + item.text));
+  await pipelineMetric(source.id, "source_discovery", "filter", "success", filterStarted, viable.length);
+  if (rows.length > viable.length) await pipelineMetric(source.id, "source_discovery", "filter", "skipped", filterStarted, rows.length - viable.length);
   const observed = viable.filter((item) => !isList || !prior.has(item.key)).slice(0, source.inventory.length ? 120 : 25);
-  const processed = await Promise.all(observed.map(async (item) => {
-    const snapUrl = source.type === "html_watch" ? item.url : source.type === "ics" || source.type === "rss" || isList ? normalizeUrl(source.url) : item.url;
-    const snapshot = await saveSnapshot(snapUrl, item.text);
-    if (item.proofs) item.proofs = item.proofs.map((proof) => ({ ...proof, url: snapUrl }));
-    const itemKey = `source:${source.id}:${hash(item.key + (source.type === "html_watch" ? snapshot.hash : ""))}`;
+  const queueStarted = Date.now();
+  try {
+    const processed = await Promise.all(observed.map((item) => processSourceItem(item, source)));
+    let queued = 0;
+    await sql.begin(async (tx) => {
+      const [current] = await tx`select id from sources where id=${source.id} and lease_token=${source.lease_token} for update`;
+      if (!current) return;
+      for (const row of processed) {
+        if (!row) continue;
+        const { item, itemKey, snapshot, extracted, match } = row;
+        const confidence = (source.trust / 5) * 0.55 + Math.min(4, extracted.evidence.length) * 0.1;
+        const inserted = await tx`insert into candidates (item_key,source_id,url,title,snapshot_id,extracted,confidence,match_slug)
+          values (${itemKey},${source.id},${item.url},${item.title},${snapshot.id},${tx.json(extracted)},${confidence},${match ?? null})
+          on conflict do nothing returning id`;
+        queued += inserted.length;
+      }
+      if (isList && prior.size && inventory.length >= prior.size * 0.65) {
+        const keys = new Set(inventory);
+        const gone = [...prior].filter((link) => !keys.has(link));
+        for (const perk of gone.length ? await tx<Perk[]>`select * from perks where official_key in ${tx(gone)} for update` : []) {
+          await propose(tx, perk, `source-removal:${source.id}:${perk.version}`, `${source.name} 已移除此链接，请核对官方条款`);
+          if (!closedStatus(perk.status)) await tx`update perks set next_check_at=now() where slug=${perk.slug}`;
+        }
+      }
+      const tracked = isList && prior.size
+        ? inventory.filter((key) => prior.has(key) || observed.some((item) => item.key === key)) : inventory;
+      await tx`update sources set last_ok_at=now(),fail_streak=0,last_error=null,inventory=${tx.json(tracked)},
+        next_run_at=now()+interval_minutes*interval '1 minute',lease_until=null,lease_token=null where id=${source.id}`;
+    });
+    const skipped = Math.max(0, rows.length - queued - (rows.length - viable.length));
+    await pipelineMetric(source.id, "source_discovery", "review_queue", queued ? "success" : skipped ? "skipped" : "no_change", queueStarted, queued);
+  } catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "review_queue", "failure", queueStarted);
+    throw error;
+  }
+}
+
+async function processSourceItem(item: RawItem, source: Source) {
+  const isList = source.type === "github_repo";
+  const snapUrl = source.type === "html_watch" ? item.url : source.type === "ics" || source.type === "rss" || isList ? normalizeUrl(source.url) : item.url;
+  const snapshotStarted = Date.now();
+  let snapshot: Snapshot;
+  try {
+    snapshot = await saveSnapshot(snapUrl, item.text);
+    await pipelineMetric(source.id, "source_discovery", "snapshot", "success", snapshotStarted, 1);
+  } catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "snapshot", "failure", snapshotStarted);
+    throw error;
+  }
+  if (item.proofs) item.proofs = item.proofs.map((proof) => ({ ...proof, url: snapUrl }));
+  const itemKey = `source:${source.id}:${hash(item.key + (source.type === "html_watch" ? snapshot.hash : ""))}`;
+  const dedupeStarted = Date.now();
+  let existing: Perk | undefined;
+  try {
     const [priorItem] = await sql`select id from candidates where item_key=${itemKey}`;
-    if (priorItem) return null;
-    const [existing] = await sql<Perk[]>`select * from perks
+    [existing] = await sql<Perk[]>`select * from perks
       where official_key in (${item.url}, ${normalizeUrl(source.url)})
       order by (official_key=${item.url}) desc limit 1`;
-    if (existing && source.type === "html_watch") return null; // Freshness owns already published official pages.
-    let extracted: Partial<PerkData> = {};
-    if (source.type === "html_watch") {
-      try { extracted = await extractFields(item.text, snapshot.url, snapshot.id); }
-      catch (error) { console.warn(safeError(error)); }
+    if (priorItem || existing && source.type === "html_watch") {
+      await pipelineMetric(source.id, "source_discovery", "deduplicate", "skipped", dedupeStarted, 1);
+      return null; // Freshness owns already published official pages.
     }
-    const titleMatch = existing ?? (await sql<Perk[]>`select * from perks where lower(data->>'title') = lower(${item.title}) limit 1`)[0];
-    return { item, itemKey, snapshot, extracted: draftItem(item, snapshot, source, extracted), match: titleMatch?.slug };
-  }));
-  await sql.begin(async (tx) => {
-    const [current] = await tx`select id from sources where id=${source.id} and lease_token=${source.lease_token} for update`;
-    if (!current) return;
-    for (const row of processed) {
-      if (!row) continue;
-      const { item, itemKey, snapshot, extracted, match } = row;
-      const confidence = (source.trust / 5) * 0.55 + Math.min(4, extracted.evidence.length) * 0.1;
-      await tx`insert into candidates (item_key,source_id,url,title,snapshot_id,extracted,confidence,match_slug)
-        values (${itemKey},${source.id},${item.url},${item.title},${snapshot.id},${tx.json(extracted)},${confidence},${match ?? null})
-        on conflict do nothing`;
+    existing ??= (await sql<Perk[]>`select * from perks where lower(data->>'title') = lower(${item.title}) limit 1`)[0];
+    await pipelineMetric(source.id, "source_discovery", "deduplicate", "success", dedupeStarted, 1);
+  } catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "deduplicate", "failure", dedupeStarted);
+    throw error;
+  }
+  let extracted: Partial<PerkData> = {};
+  const extractStarted = Date.now();
+  if (source.type === "html_watch" && process.env.ANTHROPIC_API_KEY) {
+    try {
+      extracted = await extractFields(item.text, snapshot.url, snapshot.id);
+      await pipelineMetric(source.id, "source_discovery", "extract", "success", extractStarted, 1);
+    } catch (error) {
+      await pipelineMetric(source.id, "source_discovery", "extract", "failure", extractStarted);
+      console.warn(safeError(error));
     }
-    if (isList && prior.size && inventory.length >= prior.size * 0.65) {
-      const keys = new Set(inventory);
-      const gone = [...prior].filter((link) => !keys.has(link));
-      for (const perk of gone.length ? await tx<Perk[]>`select * from perks where official_key in ${tx(gone)} for update` : []) {
-        await propose(tx, perk, `source-removal:${source.id}:${perk.version}`, `${source.name} 已移除此链接，请核对官方条款`);
-        if (!closedStatus(perk.status)) await tx`update perks set next_check_at=now() where slug=${perk.slug}`;
-      }
-    }
-    const tracked = isList && prior.size
-      ? inventory.filter((key) => prior.has(key) || observed.some((item) => item.key === key)) : inventory;
-    await tx`update sources set last_ok_at=now(),fail_streak=0,last_error=null,inventory=${tx.json(tracked)},
-      next_run_at=now()+interval_minutes*interval '1 minute',lease_until=null,lease_token=null where id=${source.id}`;
-  });
+  } else await pipelineMetric(source.id, "source_discovery", "extract", "skipped", extractStarted, 1);
+  const normalizeStarted = Date.now();
+  try {
+    const draft = draftItem(item, snapshot, source, extracted);
+    await pipelineMetric(source.id, "source_discovery", "normalize", "success", normalizeStarted, 1);
+    return { item, itemKey, snapshot, extracted: draft, match: existing?.slug };
+  } catch (error) {
+    await pipelineMetric(source.id, "source_discovery", "normalize", "failure", normalizeStarted);
+    throw error;
+  }
 }
 
 export async function syncSources() {

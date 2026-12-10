@@ -10,6 +10,8 @@ import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "运营审核台", robots: { index: false } };
 const types = { html_watch: "官方页面", rss: "RSS / Atom", ics: "ICS 日历", github_repo: "GitHub Markdown 清单" };
+const stageNames: Record<string, string> = { fetch: "抓取", parse: "解析", filter: "筛选", snapshot: "快照", deduplicate: "去重", extract: "字段抽取", normalize: "归一化", review_queue: "审核队列" };
+const outcomeNames: Record<string, string> = { success: "成功", failure: "失败", skipped: "跳过", no_change: "无更新" };
 const messages: Record<string, string> = {
   saved: "保存成功。", invalid: "请求无效，请检查字段。", login: "密码有误。", limited: "尝试过于频繁，请稍后再试。",
   stale: "这条记录已更新。请刷新并核对当前版本，旧提议可以忽略。",
@@ -66,7 +68,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
 
   const active = ["proposals", "sources", "audit", "collections"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources, audit, collections] = await Promise.all([
+  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string })[]>
@@ -77,6 +79,17 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
       summary: Record<string, unknown>; created_at: Date }[]>`select * from audit_log order by created_at desc limit 100`,
     sql<{ slug: string; title: string; description: string; items: string[]; published: boolean }[]>`select * from perk_collections order by updated_at desc`,
+    sql<{ source_id: string | null; pipeline: string; stage: string; attempts: number; successes: number; failures: number;
+      skipped: number; no_changes: number; throughput: number; average_ms: number; last_at: Date }[]>`select source_id,pipeline,stage,count(*)::int as attempts,
+        count(*) filter (where outcome='success')::int as successes,
+        count(*) filter (where outcome='failure')::int as failures,coalesce(sum(item_count),0)::int as throughput,
+        count(*) filter (where outcome='skipped')::int as skipped,
+        count(*) filter (where outcome='no_change')::int as no_changes,
+        coalesce(round(avg(elapsed_ms)),0)::int as average_ms,max(created_at) as last_at from pipeline_metrics
+        where created_at>=now()-interval '7 days' group by source_id,pipeline,stage order by source_id nulls first,pipeline,stage`,
+    sql<{ day: Date; stage: string; outcome: string; attempts: number; throughput: number }[]>`select date_trunc('day',created_at)::date as day,
+        stage,outcome,count(*)::int as attempts,coalesce(sum(item_count),0)::int as throughput from pipeline_metrics
+        where created_at>=now()-interval '7 days' group by 1,2,3 order by 1 desc,2,3`,
   ]);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <div className="wrap content-page">
@@ -122,7 +135,25 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                <button className="button quiet" data-shortcut="reject" name="decision" value="dismiss">忽略</button></div>
           </form></div></details>)}
     </div>}
-    {active === "sources" && <div className="admin-list"><details className="panel"><summary>添加来源</summary><SourceForm/></details>
+    {active === "sources" && <div className="admin-list">
+      <section className="panel"><h2>流水线阶段指标（近 7 天）</h2><p>只记录阶段、结果、耗时和条目数量，不保存抓取正文、用户内容或请求凭证。</p>
+        {pipelineTrend.length ? <div className="table-scroll"><table><thead><tr><th>日期</th><th>阶段</th><th>结果</th><th>运行次数</th><th>条目数</th></tr></thead>
+          <tbody>{pipelineTrend.map((row) => <tr key={`${row.day.toISOString()}-${row.stage}-${row.outcome}`}><td><time dateTime={row.day.toISOString()}>{moment(row.day)}</time></td>
+            <td>{stageNames[row.stage] ?? row.stage}</td><td>{outcomeNames[row.outcome] ?? row.outcome}</td><td>{row.attempts}</td><td>{row.throughput}</td></tr>)}</tbody></table></div>
+          : <Empty>暂无流水线运行指标。</Empty>}
+      </section>
+      <section className="panel"><h2>来源健康（近 7 天）</h2><div className="table-scroll"><table><thead><tr><th>来源</th><th>阶段</th><th>运行次数</th><th>成功</th><th>失败</th><th>跳过</th><th>无更新</th><th>吞吐</th><th>平均耗时</th><th>最近运行</th></tr></thead>
+        <tbody>{sources.map((source) => {
+          const metrics = pipelineSummary.filter((row) => row.source_id === source.id);
+          if (!metrics.length) return <tr key={source.id}><td>{source.name}</td><td colSpan={9}>{source.enabled ? "等待首次运行" : "已停用"}</td></tr>;
+          return metrics.map((row) => <tr key={`${source.id}-${row.pipeline}-${row.stage}`}>
+            <td>{source.name}{source.fail_streak >= 3 && <strong role="status"> · 连续失败 {source.fail_streak} 次</strong>}</td>
+            <td>{stageNames[row.stage] ?? row.stage}</td><td>{row.attempts}</td><td>{row.successes}</td><td>{row.failures}</td><td>{row.skipped}</td><td>{row.no_changes}</td>
+            <td>{row.throughput}</td><td>{row.average_ms} ms</td>
+            <td><time dateTime={row.last_at.toISOString()}>{moment(row.last_at)}</time></td></tr>);
+        })}{!sources.length && <tr><td colSpan={10}>尚未配置数据源。</td></tr>}</tbody></table></div>
+      </section>
+      <details className="panel"><summary>添加来源</summary><SourceForm/></details>
       {sources.map((source) => <details className="panel" key={source.id}><summary>{source.name}<small>{source.fail_streak >= 3 ? `异常 · 连续失败 ${source.fail_streak} 次` :
         source.enabled ? source.last_ok_at ? `最近成功 ${moment(source.last_ok_at)}` : "等待抓取" : "已停用"}</small></summary>
         {source.last_error && <p role="status">{source.last_error}</p>}<SourceForm source={source}/>

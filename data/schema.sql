@@ -99,6 +99,21 @@ create table if not exists perk_collections (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+create table if not exists pipeline_metrics (
+  id bigint generated always as identity primary key,
+  source_id text references sources(id) on delete set null,
+  pipeline text not null,
+  stage text not null,
+  outcome text not null check (outcome in ('success','failure','skipped','no_change')),
+  elapsed_ms integer not null check (elapsed_ms >= 0),
+  item_count integer not null default 0 check (item_count >= 0),
+  created_at timestamptz not null default now()
+);
+create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
+create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
+alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;
+alter table pipeline_metrics add constraint pipeline_metrics_outcome_check
+  check (outcome in ('success','failure','skipped','no_change'));
 alter table candidates add column if not exists prefill_at timestamptz;
 alter table candidates add column if not exists prefill_attempts int not null default 0;
 alter table candidates add column if not exists prefill_error text;
