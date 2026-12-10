@@ -1,11 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-for (const route of ["/perks", "/p/github-student-developer-pack"]) {
+for (const route of ["/perks", "/p/e2e-fixture-benefit"]) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`mobile ${route} has no WCAG 2.1 A/AA violations (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
-      await page.goto(route);
+      const response = await page.goto(route);
+      expect(response?.status()).toBe(200);
+      if (route.startsWith("/p/")) await expect(page.locator("h1")).toHaveText("Isolated E2E fixture benefit");
       await expect(page.locator("main")).toBeVisible();
       const widths = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }));
       expect(widths.document, `Unexpected horizontal overflow: ${JSON.stringify(widths)}`).toBeLessThanOrEqual(widths.viewport);
