@@ -5,6 +5,7 @@ import { displayKinds, displayStatuses, sourceTypes } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
 import { adminLogin, adminLogout, disableSource, reviewCandidate, reviewProposal, saveSource } from "./actions";
+import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "运营审核台", robots: { index: false } };
@@ -83,12 +84,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
     <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["audit", "审计记录", audit.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
-    {active === "candidates" && <div className="admin-list">
+    {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
       {candidates.map((c) => {
         const template = { title: c.title ?? "", vendor: "", kind: "program", summary: "", audiences: ["everyone"], region: "unknown",
           officialUrl: c.url, applyUrl: c.url, steps: [], tags: [], evidence: [{ field: "official", quote: "", url: c.url }], ...c.extracted };
-        return <details className="panel" key={c.id}><summary>{c.title || new URL(c.url).hostname}<small>{c.source_id ?? "用户投稿"} · {moment(c.created_at)}</small></summary>
+        return <details className="panel review-card" tabIndex={0} key={c.id}><summary>{c.title || new URL(c.url).hostname}<small>{c.source_id ?? "用户投稿"} · {moment(c.created_at)}</small></summary>
           <div className="review-grid"><div><h3>原始资料</h3><a href={c.url} target="_blank" rel="noopener noreferrer">{c.url}</a>
             {c.notes && <p>{c.notes}</p>}{c.prefill_error && <p>预填失败：{c.prefill_error}</p>}{c.match_slug && <p>疑似重复：<Link href={`/p/${c.match_slug}`}>{c.match_slug}</Link></p>}
             {c.body && <EvidenceSnapshot body={c.body} evidence={c.extracted.evidence ?? []}/>}</div>
@@ -97,14 +98,14 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <div className="field-pair"><label>URL 短名<input name="slug" defaultValue={c.match_slug ?? ""} placeholder="留空从标题生成"/></label>
               <label>状态<select name="status" defaultValue="active">{states.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
             <label>审核说明<input name="note" placeholder="驳回时必填"/></label>
-            <div className="button-group"><button className="button primary" name="decision" value="publish">通过并发布</button>
-              <button className="button quiet" name="decision" value="merge">合并更新</button><button className="button quiet" name="decision" value="reject">驳回</button></div>
+              <div className="button-group"><button className="button primary" data-shortcut="approve" name="decision" value="publish">通过并发布</button>
+              <button className="button quiet" name="decision" value="merge">合并更新</button><button className="button quiet" data-shortcut="reject" name="decision" value="reject">驳回</button></div>
           </form></div></details>;
       })}
     </div>}
     {active === "proposals" && <div className="admin-list">
       {!proposals.length && <Empty>暂时没有待复核的变更。</Empty>}
-      {proposals.map((q) => <details className="panel" key={q.id}><summary>{q.title}<small>{q.reason}</small></summary>
+      {proposals.map((q) => <details className="panel review-card" tabIndex={0} key={q.id}><summary>{q.title}<small>{q.reason}</small></summary>
         <div className="review-grid"><div><h3>当前版本与巡检结果</h3><Link href={`/p/${q.slug}`}>查看条目</Link>
           <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
           {Object.keys(q.patch).length > 0 && <dl className="diff">{Object.entries(q.patch).filter(([key]) => key !== "evidence").map(([key, value]) =>
@@ -115,8 +116,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <label>复核后状态<select name="status" defaultValue={q.suggested_status ?? (q.status === "ending_soon" ? "active" : q.status === "archived" ? "expired" : q.status)}>
               {states.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
             <label>复核说明<input name="note"/></label><div className="button-group">
-              <button className="button primary" name="decision" value="accept" disabled={q.version !== q.base_version}>接受变更</button>
-              <button className="button quiet" name="decision" value="dismiss">忽略</button></div>
+               <button className="button primary" data-shortcut="approve" name="decision" value="accept" disabled={q.version !== q.base_version}>接受变更</button>
+               <button className="button quiet" data-shortcut="reject" name="decision" value="dismiss">忽略</button></div>
           </form></div></details>)}
     </div>}
     {active === "sources" && <div className="admin-list"><details className="panel"><summary>添加来源</summary><SourceForm/></details>
