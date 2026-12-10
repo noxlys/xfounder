@@ -11,6 +11,7 @@
     "start": "next start",
     "check": "tsc --noEmit",
     "db:setup": "tsx scripts/setup.ts",
+    "catalog:report": "tsx scripts/catalog-report.ts",
     "worker": "tsx scripts/worker.ts",
     "worker:once": "tsx scripts/worker.ts --once"
   },
