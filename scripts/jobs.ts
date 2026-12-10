@@ -345,7 +345,7 @@ export async function applyTimeRules() {
       const tier = remaining <= day ? 1 : 3;
       await tx`insert into notices (identity,slug,event_key,message)
         select identity,slug,${`deadline:${deadline}:${tier}`},${`${p.data.title} 将在 ${tier} 天内截止`}
-        from bookmarks where slug=${slug} and not claimed
+        from bookmarks where slug=${slug} and not claimed and remind
         on conflict do nothing`;
     });
   }

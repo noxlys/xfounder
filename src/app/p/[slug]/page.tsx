@@ -29,7 +29,7 @@ export default async function Detail({ params, searchParams }: Props) {
     getPerk(slug), listPerks(), versions(slug, historyPage), getIdentity(),
   ]);
   if (!perk) notFound();
-  const [saved] = identity ? await sql`select claimed from bookmarks where identity=${identity.key} and slug=${slug}` : [];
+  const [saved] = identity ? await sql`select claimed,remind from bookmarks where identity=${identity.key} and slug=${slug}` : [];
   const { data, status } = perk;
   const event = eventKind(data.kind);
   const recommendations = alternatives(perk, catalog);
@@ -69,7 +69,8 @@ export default async function Detail({ params, searchParams }: Props) {
           {canApply(perk) && <a className="button primary" href={data.applyUrl} target="_blank" rel="noopener noreferrer">
             前往官方申请 · {new URL(data.applyUrl).hostname}<ExternalLink size={16} aria-hidden/></a>}
           <div className="button-group"><form action={bookmark.bind(null, slug, "toggle", "detail")}><button className="button quiet"><Bookmark size={16} aria-hidden/>{saved ? "取消收藏" : "收藏福利"}</button></form>
-            {saved && <form action={bookmark.bind(null, slug, "claim", "detail")}><button className="button quiet">{saved.claimed ? "取消已领取" : "标记已领取"}</button></form>}</div>
+            {saved && <><form action={bookmark.bind(null, slug, "claim", "detail")}><button className="button quiet">{saved.claimed ? "取消已领取" : "标记已领取"}</button></form>
+              <form action={bookmark.bind(null, slug, "remind", "detail")}><button className="button quiet" aria-pressed={saved.remind}>{saved.remind ? "关闭截止提醒" : "开启截止提醒"}</button></form></>}</div>
           {event && <Link className="button quiet" href={`/calendar.ics?slug=${encodeURIComponent(slug)}`}><CalendarDays size={16} aria-hidden/>导出活动</Link>}
         </div>
         <div className="panel feedback-panel" id="feedback"><h2><Flag size={17} aria-hidden/>还能用吗？</h2>

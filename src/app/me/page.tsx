@@ -12,7 +12,7 @@ export const metadata = { title: "我的收藏" };
 export default async function Me() {
   const identity = await getIdentity();
   const [items, notices] = identity ? await Promise.all([
-    sql<(Perk & { claimed: boolean })[]>`select p.*, b.claimed from bookmarks b join perks p using(slug) where b.identity=${identity.key} order by b.created_at desc`,
+    sql<(Perk & { claimed: boolean; remind: boolean })[]>`select p.*, b.claimed, b.remind from bookmarks b join perks p using(slug) where b.identity=${identity.key} order by b.created_at desc`,
     sql<{ id: string; slug: string; message: string; created_at: Date }[]>`select * from notices where identity=${identity.key} order by created_at desc limit 30`,
   ]) : [[], []];
   return <div className="wrap content-page narrow">
@@ -21,6 +21,7 @@ export default async function Me() {
     <div className="panel">{items.length ? <div className="saved-list">{items.map((p) => <article key={p.slug}><div>
       <Link href={`/p/${p.slug}`}>{p.data.title}</Link> <StatusBadge status={effectiveStatus(p.data, p.status)}/>
       </div><div className="button-group"><form action={bookmark.bind(null, p.slug, "claim", "me")}><button className="button quiet">{p.claimed ? "取消已领取" : "标记已领取"}</button></form>
+      <form action={bookmark.bind(null, p.slug, "remind", "me")}><button className="button quiet" aria-pressed={p.remind}>{p.remind ? "关闭截止提醒" : "开启截止提醒"}</button></form>
       <form action={bookmark.bind(null, p.slug, "toggle", "me")}><button className="button quiet" aria-label={`取消收藏 ${p.data.title}`}><Bookmark size={16} aria-hidden/>取消收藏</button></form></div></article>)}</div> :
       <Empty><p>还没有收藏的福利。</p><Link href="/perks">浏览福利库</Link></Empty>}</div>
     <section className="panel"><h2>变更提醒</h2>{notices.length ? <ul className="timeline">{notices.map((entry) =>
