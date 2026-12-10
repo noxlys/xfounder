@@ -17,13 +17,13 @@ export default defineConfig({
   reporter: "list",
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: "http://127.0.0.1:4175",
     viewport: { width: 390, height: 844 },
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173/perks",
-    reuseExistingServer: !process.env.CI,
+    command: "npm run build && npm run start -- --hostname 127.0.0.1 --port 4175",
+    url: "http://127.0.0.1:4175/privacy",
+    reuseExistingServer: false,
     timeout: 120_000,
     env: {
       DATABASE_URL: database.toString(),

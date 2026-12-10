@@ -65,3 +65,4 @@ npm run dev
 - `npm run pipeline:check` 在本机 Postgres 的临时隔离 schema 中覆盖新增流水线成功、重复跳过、无更新、抓取/解析失败、指标隐私和趋势查询；可用 `TEST_DATABASE_URL` 指定另一台本地测试数据库。
 - 搜索别名与福利内容一起保存在福利记录中；管理员在审核台更新 aliases 并发布后，检索字段在同一事务内更新，无需重启或离线重建词典。百炼条目的 Bailian、DashScope 对照见搜索回归集。
 - `npm run e2e:check` 在每次运行随机创建的独立 schema 覆盖筛选、详情、投稿、人工审核发布和筛选 RSS；环境变量关闭外发邮件，结束后清理测试 schema。首次运行请安装 Chromium：`npx playwright install chromium`。
+- `npm run e2e:check` 在每次运行随机创建的独立 schema 覆盖筛选、详情、投稿、人工审核发布和筛选 RSS；测试会启动全新生产构建，环境变量关闭外发邮件，结束后清理测试 schema。首次运行请安装 Chromium：`npx playwright install chromium`。
