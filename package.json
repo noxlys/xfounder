@@ -25,6 +25,7 @@
     "errors:check": "tsx scripts/error-event-regressions.ts",
     "github-qualification:check": "tsx scripts/github-qualification-regressions.ts",
     "channels:check": "tsx scripts/channel-regressions.ts",
+    "translations:check": "tsx scripts/translation-regressions.ts",
     "a11y:check": "playwright test --config=playwright.config.ts",
     "worker": "tsx scripts/worker.ts",
     "worker:once": "tsx scripts/worker.ts --once"

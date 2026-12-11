@@ -30,6 +30,8 @@ npm run db:setup
 
 端到端回归运行 `npm run e2e:check`（首次运行需 `npx playwright install chromium`）。Playwright 只接受 `localhost`、`127.0.0.1` 或 `::1` 上的 PostgreSQL；每次运行创建随机 schema，载入合成福利与候选数据，通过连接级 `search_path` 隔离应用，并在结束时删除该 schema。测试先构建生产版本，再启动不可复用的独立服务；使用专用管理员密码和空邮件 API key，不向外发送通知。可以用 `TEST_DATABASE_URL` 指定本机测试实例。
 
+英文界面偏好由 `xf_lang` cookie 保留，字典缺项回退中文。福利译文保存在单独的 `perk_translations` 表，并用源文字段指纹判定是否仍有效；管理员生成/审核译文需使用审核台权限。配置 `ANTHROPIC_API_KEY` 和 `ANTHROPIC_MODEL` 后才可调用机器翻译。运行 `npm run translations:check` 验证译文回退、审核保护、过期源文和并发冲突，使用本机随机 schema 与模拟 Anthropic 响应，不发起外部请求。
+
 书签的 `remind` 偏好默认开启；用户可在收藏页或福利详情逐条关闭。巡检仅为仍有效且未领取的收藏生成截止提醒，数据库唯一键保证同一福利和身份在每个截止窗口只记录一次。`claimed` 与 `remind` 都保存在身份和福利的联合键下。
 
 邮件周报把 `/feeds` 当前福利库筛选写入订阅记录，支持福利类型、标签、人群、城市、地区、金额和状态条件。首次发送窗口为最近 7 天；后续只选择上次发送后新建或更新、且仍匹配条件的条目。退订链接带用途签名，POST 确认后删除该邮箱筛选组合，之后不会再进入发送队列。运行 `npm run subscriptions:check` 覆盖标签/人群/城市组合及更新条目筛选。

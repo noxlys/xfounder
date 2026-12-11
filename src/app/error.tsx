@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { ClientLocalized } from "@/components/language-preference";
 
 export default function Error({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   const requestId = useRef(crypto.randomUUID());
@@ -15,8 +16,8 @@ export default function Error({ error, retry }: { error: Error & { digest?: stri
     }).catch(() => {});
   }, [error]);
 
-  return <main id="main" className="wrap page"><section className="panel stack">
+  return <ClientLocalized><main id="main" className="wrap page"><section className="panel stack">
     <h1>页面暂时无法显示</h1><p>错误编号：{requestId.current}</p>
     <button className="button primary" onClick={retry}>重新加载</button>
-  </section></main>;
+  </section></main></ClientLocalized>;
 }

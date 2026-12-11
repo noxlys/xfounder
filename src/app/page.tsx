@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Radio, Search } from "lucide-react";
 import { listPerks } from "@/lib/catalog";
@@ -22,7 +23,7 @@ export default async function Home() {
     const order = (slug: string) => featured.includes(slug) ? featured.indexOf(slug) : featured.length;
     return order(a.slug) - order(b.slug);
   }).slice(0, 6);
-  return <div className="wrap home">
+  return <Localized><div className="wrap home">
     <section className="hero">
       <div className="hero-copy">
         <span className="hero-label"><Radio size={17} aria-hidden/> 开发者机会一站追踪</span>
@@ -68,5 +69,5 @@ export default async function Home() {
         <Link href="/events" className="mobile-calendar"><CalendarDays size={17} aria-hidden/>查看活动日历</Link>
       </aside>
     </div>
-  </div>;
+  </div></Localized>;
 }

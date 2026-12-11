@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import nextEnv from "@next/env";
 import postgres from "postgres";
 import { seedData, seeds } from "../data/seed";
@@ -29,6 +29,8 @@ export default async function globalSetup() {
   const [snapshot] = await sql<{ id: number }[]>`insert into snapshots (url,hash,body)
     values (${fixtureUrl},'e2e-fixture',${body}) returning id`;
   data.evidence = data.evidence.map((evidence) => ({ ...evidence, url: fixtureUrl, snapshot: snapshot.id }));
+  const translationHash = createHash("sha256").update(JSON.stringify({ title: data.title, summary: data.summary,
+    eligibility: data.eligibility ?? null, steps: data.steps })).digest("hex");
   const candidateUrl = "https://fixtures.invalid/benefits/e2e-review-candidate";
   const candidateData = { ...data, officialUrl: candidateUrl, applyUrl: candidateUrl,
     evidence: data.evidence.map((evidence) => ({ ...evidence, url: candidateUrl })) };
@@ -38,6 +40,17 @@ export default async function globalSetup() {
   await sql.begin(async (tx) => {
     const { publishPerk } = await import("../src/lib/catalog");
     await publishPerk(tx, { slug: "e2e-fixture-benefit", data, status: "active", reason: "E2E fixture", actor: "reviewer", verifiedAt: new Date() });
+    await tx`insert into perk_translations(slug,locale,title,summary,eligibility,steps,source_hash,state,reviewed_by)
+      values ('e2e-fixture-benefit','en','Translated E2E fixture benefit','A benefit used to verify the English content workflow.',
+        'Translated fixture eligibility',${tx.json(["Open the translated fixture guide."])},${translationHash},'machine',null)`;
+    const fallbackUrl = "https://fixtures.invalid/benefits/e2e-translation-fallback";
+    const [fallbackSnapshot] = await tx<{ id: number }[]>`insert into snapshots (url,hash,body)
+      values (${fallbackUrl},'e2e-translation-fallback',${body}) returning id`;
+    const fallbackData = { ...data, title: "中文原文回退测试", officialUrl: fallbackUrl, applyUrl: fallbackUrl,
+      evidence: data.evidence.map((evidence) => ({ ...evidence, url: fallbackUrl, snapshot: fallbackSnapshot.id })) };
+    await publishPerk(tx, { slug: "e2e-translation-fallback", data: fallbackData, status: "active", reason: "E2E translation fallback", actor: "reviewer", verifiedAt: new Date() });
+    await tx`insert into perk_translations(slug,locale,title,summary,eligibility,steps,source_hash,state,reviewed_by)
+      values ('e2e-translation-fallback','en','Stale translation','Stale translated summary',null,'[]',${"0".repeat(64)},'machine',null)`;
     await tx`insert into proposals (slug,key,reason,patch,confidence,base_version,snapshot_id)
       values ('e2e-fixture-benefit','e2e-field-proposal','Official page changed',
         ${tx.json({ value: "Isolated proposal value", vendor: "Updated fixture vendor",

@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { deleteChannelSubscription, saveChannelSubscription } from "@/app/actions";
 import { getIdentity } from "@/lib/identity";
@@ -5,7 +6,8 @@ import { sql } from "@/lib/db";
 import { channelProviders } from "@/lib/channels";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "通知订阅" };
+import { localizedMetadata } from "@/lib/page-metadata";
+export async function generateMetadata() { return localizedMetadata("通知订阅"); }
 
 const providerName = { discord: "Discord", feishu: "飞书", telegram: "Telegram" };
 const results: Record<string, string> = {
@@ -24,7 +26,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
       select id,provider,filters,enabled,created_at,updated_at from channel_subscriptions
       where identity=${identity.key} order by created_at` : Promise.resolve([]),
   ]);
-  return <div className="wrap content-page narrow">
+  return <Localized><div className="wrap content-page narrow">
     <div className="page-heading"><div><h1>通知订阅</h1><p>福利发布或更新时，按标签、人群与城市筛选并发送到你的频道。</p></div>
       <Link className="button quiet" href="/me">返回我的收藏</Link></div>
     {result && <p className="panel" role="status">{results[result] ?? "操作未完成。"}</p>}
@@ -56,5 +58,5 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
       </article>) : <p>还没有通知订阅。</p>}</section>
       <aside className="panel"><strong>投递与隐私</strong><p>添加和更换凭据时会先发送测试消息；失败时不会保存。福利通知按福利版本去重，服务故障会退避重试最多 8 次。取消订阅会删除凭据并清理尚未发送的通知。</p></aside>
     </>}
-  </div>;
+  </div></Localized>;
 }

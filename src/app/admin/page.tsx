@@ -1,14 +1,18 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { adminEnabled, isAdmin } from "@/lib/identity";
 import { sql } from "@/lib/db";
-import { displayKinds, displayStatuses, sourceTypes } from "@/lib/model";
+import { displayKinds, displayStatuses, sourceTypes, type Perk } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
-import { adminLogin, adminLogout, deleteCollection, disableSource, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveSource } from "./actions";
+import { adminLogin, adminLogout, deleteCollection, disableSource, generateEnglishTranslation, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveEnglishTranslation, saveSource } from "./actions";
 import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
+import { attachEnglishTranslations } from "@/lib/catalog";
+import { currentEnglishTranslation, translationSourceHash } from "@/lib/translations";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "运营审核台", robots: { index: false } };
+import { localizedMetadata } from "@/lib/page-metadata";
+export async function generateMetadata() { return { ...(await localizedMetadata("运营审核台")), robots: { index: false } }; }
 const types = { html_watch: "官方页面", rss: "RSS / Atom", ics: "ICS 日历", github_repo: "GitHub Markdown 清单" };
 const stageNames: Record<string, string> = { fetch: "抓取", parse: "解析", filter: "筛选", snapshot: "快照", deduplicate: "去重", extract: "字段抽取", normalize: "归一化", review_queue: "审核队列" };
 const outcomeNames: Record<string, string> = { success: "成功", failure: "失败", skipped: "跳过", no_change: "无更新" };
@@ -19,6 +23,14 @@ const messages: Record<string, string> = {
   reason: "请填写驳回原因。", json: "JSON 格式有误。",
   "unsafe-link": "发现未信任的外部链接。请使用同域链接，或将经过核验的域名加入 ALLOWED_EXTERNAL_DOMAINS。",
   "collection-items": "合集中的福利短名必须全部存在。",
+  "translation-not-configured": "请配置 ANTHROPIC_API_KEY 和 ANTHROPIC_MODEL 后生成机器翻译。",
+  "translation-generated": "机器翻译已生成，请核对并编辑后标记为人工审核。",
+  "translation-reviewed": "英文翻译已保存并标记为人工审核。",
+  "translation-invalid": "英文翻译字段无效，请检查标题、摘要、资格和步骤。",
+  "translation-invalid-response": "翻译服务返回内容无法验证。",
+  "translation-failed": "翻译服务暂时不可用。",
+  "translation-stale": "原文或译文已更新，请刷新后重新核对。",
+  "translation-reviewed-protected": "当前人工审核译文不会被机器生成覆盖，请直接编辑。",
 };
 
 function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ field: string; quote: string }> }) {
@@ -42,7 +54,7 @@ function EvidenceSnapshot({ body, evidence }: { body: string; evidence: Array<{ 
 }
 
 function SourceForm({ source }: { source?: Source }) {
-  return <form className="stacked-form" action={saveSource}>
+  return <Localized><form className="stacked-form" action={saveSource}>
     <div className="field-pair"><label>来源 ID<input name="id" required defaultValue={source?.id} readOnly={Boolean(source)}/></label>
       <label>显示名称<input name="name" required defaultValue={source?.name}/></label></div>
     <label>来源链接<input type="url" name="url" required defaultValue={source?.url}/></label>
@@ -55,20 +67,20 @@ function SourceForm({ source }: { source?: Source }) {
       <label>信任度<input name="trust" type="number" min={1} max={5} defaultValue={source?.trust ?? 3} required/></label></div>
     <label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={source?.enabled ?? true}/>启用</label>
     <button className="button primary">保存来源</button>
-  </form>;
+  </form></Localized>;
 }
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ result?: string; tab?: string }> }) {
   const { result, tab } = await searchParams;
   const notice = result ? messages[result] ?? result : null;
-  if (!await isAdmin()) return <div className="wrap content-page narrow"><div className="page-heading"><h1>运营审核台</h1></div>
+  if (!await isAdmin()) return <Localized><div className="wrap content-page narrow"><div className="page-heading"><h1>运营审核台</h1></div>
     <div className="panel">{adminEnabled() ? <form className="stacked-form" action={adminLogin}>
       <label>审核密码<input type="password" name="password" required autoComplete="current-password"/></label>
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
-      <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div>;
+      <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div></Localized>;
 
-  const active = ["proposals", "sources", "audit", "collections", "errors"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend, errors] = await Promise.all([
+  const active = ["proposals", "sources", "collections", "translations", "audit", "errors"].includes(tab ?? "") ? tab : "candidates";
+  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend, errors, translationPerks] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string;
@@ -99,14 +111,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         where created_at>=now()-interval '7 days' group by 1,2,3 order by 1 desc,2,3`,
     sql<{ id: number; request_id: string; app_version: string; category: string; fingerprint: string; created_at: Date }[]>`
       select id,request_id,app_version,category,fingerprint,created_at from frontend_errors order by created_at desc limit 100`,
+    sql<Perk[]>`select * from perks where status<>'archived' order by data->>'title'`,
   ]);
+  const translatedPerks = await attachEnglishTranslations(translationPerks);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
-  return <div className="wrap content-page">
+  return <Localized><div className="wrap content-page">
     <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
+      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["translations", "英文翻译", translatedPerks.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -189,6 +203,32 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         <CollectionForm collection={collection}/><form action={deleteCollection.bind(null, collection.slug)}>
           <button className="button quiet" type="submit">删除合集</button></form></details>)}
     </div>}
+    {active === "translations" && <div className="admin-list"><section className="panel"><h2>英文机器翻译与复核</h2>
+      <p>生成结果会标记为机器翻译；请编辑并核对专有名词、资格条件和步骤，再保存为人工审核。原文更新后旧译文会自动回退原文。</p>
+      {!process.env.ANTHROPIC_API_KEY || !process.env.ANTHROPIC_MODEL ? <p>生成机器翻译需要配置 ANTHROPIC_API_KEY 与 ANTHROPIC_MODEL。</p> : null}
+      </section>{translatedPerks.map((perk) => {
+        const translation = perk.translation;
+        const current = currentEnglishTranslation(perk);
+        return <details className="panel" key={perk.slug}><summary>{perk.data.title}<small>{translation
+          ? `${translation.state === "reviewed" ? "人工审核" : "机器翻译"}${current ? " · 当前译文" : " · 原文已变更，需要更新"}`
+          : "缺少英文翻译"}</small></summary>
+          <p><strong>中文标题：</strong>{perk.data.title}</p><p><strong>中文摘要：</strong>{perk.data.summary}</p>
+          <p><strong>中文资格：</strong>{perk.data.eligibility ?? "—"}</p><ol>{perk.data.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+          <form action={generateEnglishTranslation.bind(null, perk.slug)}>
+            <input type="hidden" name="sourceHash" value={translationSourceHash(perk.data)}/>
+            <input type="hidden" name="translationUpdatedAt" value={translation?.updated_at.toISOString() ?? ""}/>
+            <button className="button quiet" disabled={!process.env.ANTHROPIC_API_KEY || !process.env.ANTHROPIC_MODEL || current?.state === "reviewed"}>生成/更新机器翻译</button></form>
+          <form className="stacked-form" action={saveEnglishTranslation.bind(null, perk.slug)}>
+            <input type="hidden" name="sourceHash" value={translationSourceHash(perk.data)}/>
+            <input type="hidden" name="translationUpdatedAt" value={translation?.updated_at.toISOString() ?? ""}/>
+            <label>英文标题<input name="title" required maxLength={150} defaultValue={translation?.title ?? ""}/></label>
+            <label>英文摘要<textarea name="summary" required maxLength={500} rows={3} defaultValue={translation?.summary ?? ""}/></label>
+            <label>英文资格说明<textarea name="eligibility" maxLength={500} rows={3} defaultValue={translation?.eligibility ?? ""}/></label>
+            <label>英文步骤（JSON 字符串数组）<textarea name="steps" required rows={5} defaultValue={JSON.stringify(translation?.steps ?? [], null, 2)} spellCheck={false}/></label>
+            <button className="button primary" type="submit">保存并标记人工审核</button>
+          </form>
+        </details>;
+      })}</div>}
     {active === "audit" && <div className="panel"><h2>最近 100 条审核操作</h2>{audit.length ? <div className="table-scroll"><table>
       <thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>摘要</th></tr></thead>
       <tbody>{audit.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
@@ -200,16 +240,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <tbody>{errors.map((entry) => <tr key={entry.id}><td><time dateTime={entry.created_at.toISOString()}>{moment(entry.created_at)}</time></td>
         <td><code>{entry.request_id}</code></td><td>{entry.app_version}</td><td>{entry.category}</td><td><code>{entry.fingerprint}</code></td></tr>)}</tbody>
     </table></div> : <Empty>尚无前台错误；请确认监控开关已启用。</Empty>}</div>}
-  </div>;
+  </div></Localized>;
 }
 
 function CollectionForm({ collection }: { collection?: { slug: string; title: string; description: string; items: string[]; published: boolean } }) {
-  return <form className="stacked-form" action={saveCollection}>
+  return <Localized><form className="stacked-form" action={saveCollection}>
     <div className="field-pair"><label>短名<input name="slug" required maxLength={100} defaultValue={collection?.slug}/></label>
       <label>名称<input name="title" required maxLength={120} defaultValue={collection?.title}/></label></div>
     <label>合集说明<textarea name="description" required maxLength={1000} rows={3} defaultValue={collection?.description}/></label>
     <label>福利短名（每行一项，顺序即展示顺序，最多 50 项）<textarea name="items" required rows={8} defaultValue={collection?.items.join("\n")}/></label>
     <label className="checkbox"><input type="checkbox" name="published" defaultChecked={collection?.published ?? false}/>公开发布</label>
     <button className="button primary" type="submit">保存合集</button>
-  </form>;
+  </form></Localized>;
 }

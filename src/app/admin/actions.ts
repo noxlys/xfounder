@@ -12,6 +12,8 @@ import { untrustedPerkLinks } from "@/lib/link-safety";
 import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes, verificationEvidenceMissing,
   type Perk, type PerkData, type Status } from "@/lib/model";
 import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
+import { englishTranslationSchema, translateEnglish, translationSourceHash } from "@/lib/translations";
+import { storeEnglishTranslation } from "@/lib/translation-store";
 
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
 async function requireAdmin() { if (!await isAdmin()) redirect("/admin"); }
@@ -20,6 +22,48 @@ const reviewKey = (form: FormData) => createHash("sha256").update(JSON.stringify
   [...form.entries()].filter(([key]) => !key.startsWith("$ACTION")).map(([key, value]) => [key, String(value)])
     .sort(([a, av], [b, bv]) => a.localeCompare(b) || av.localeCompare(bv)),
 )).digest("hex");
+
+function translationError(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  return ["translation-stale", "translation-reviewed-protected"].includes(code) ? code
+    : ["translation_not_configured", "translation_invalid_response"].includes(code) ? code.replaceAll("_", "-")
+      : "translation-failed";
+}
+
+export async function generateEnglishTranslation(slug: string, form: FormData) {
+  await requireAdmin();
+  if (!/^[\p{L}\p{N}-]{1,100}$/u.test(slug)) adminResult("invalid");
+  if (!await rateLimit(await clientRateKey("translation", "admin"), 20, 600)) adminResult("limited");
+  const [perk] = await sql<Perk[]>`select * from perks where slug=${slug}`;
+  if (!perk || text(form, "sourceHash") !== translationSourceHash(perk.data)) adminResult("translation-stale");
+  try {
+    const translated = await translateEnglish(perk.data);
+    await storeEnglishTranslation({ slug, content: translated, sourceHash: text(form, "sourceHash"),
+      expectedUpdatedAt: text(form, "translationUpdatedAt") || null, state: "machine" });
+  } catch (error) {
+    adminResult(translationError(error));
+  }
+  revalidatePath("/admin");
+  revalidatePath(`/p/${encodeURIComponent(slug)}`);
+  adminResult("translation-generated");
+}
+
+export async function saveEnglishTranslation(slug: string, form: FormData) {
+  await requireAdmin();
+  if (!/^[\p{L}\p{N}-]{1,100}$/u.test(slug)) adminResult("invalid");
+  let steps: unknown;
+  try { steps = JSON.parse(text(form, "steps") || "[]"); } catch { adminResult("json"); }
+  const result = englishTranslationSchema.safeParse({ title: text(form, "title"), summary: text(form, "summary"),
+    eligibility: text(form, "eligibility") || null, steps });
+  if (!result.success) adminResult("translation-invalid");
+  try {
+    await storeEnglishTranslation({ slug, content: result.data, sourceHash: text(form, "sourceHash"),
+      expectedUpdatedAt: text(form, "translationUpdatedAt") || null, state: "reviewed" });
+  } catch (error) { adminResult(translationError(error)); }
+  revalidatePath("/admin");
+  revalidatePath(`/p/${encodeURIComponent(slug)}`);
+  adminResult("translation-reviewed");
+}
 
 export async function adminLogin(form: FormData) {
   if (!await rateLimit(await clientRateKey("admin", "local"), 10, 600)) adminResult("limited");

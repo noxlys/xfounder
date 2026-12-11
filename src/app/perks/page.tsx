@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Empty, FeedLink, PerkCard } from "@/components/ui";
@@ -5,7 +6,8 @@ import { listPerks, queryString, readFilters } from "@/lib/catalog";
 import { displayAudiences, displayKinds, displayStatuses } from "@/lib/model";
 import { featuredTags, tagName, tagOptions } from "@/lib/tags";
 
-export const metadata = { title: "福利库" };
+import { localizedMetadata } from "@/lib/page-metadata";
+export async function generateMetadata() { return localizedMetadata("福利库"); }
 export const dynamic = "force-dynamic";
 const pageSize = 24;
 
@@ -16,7 +18,7 @@ export default async function Perks({ searchParams }: { searchParams: Promise<Re
   const total = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(total, Math.max(1, Number.parseInt(filters.page ?? "1", 10) || 1));
   const rss = `/rss${queryString({ ...filters, page: undefined })}`;
-  return <div className="wrap content-page">
+  return <Localized><div className="wrap content-page">
     <div className="page-heading"><div><h1>福利库</h1><p>按人群、资格和可用状态查找开发者福利。</p></div><div className="button-group"><FeedLink href={rss}/><Link className="button quiet" href={`/feeds${queryString(filters)}`}>订阅筛选结果</Link></div></div>
     <div className="catalog-grid">
       <aside><form action="/perks" className="filter-panel">
@@ -55,5 +57,5 @@ export default async function Perks({ searchParams }: { searchParams: Promise<Re
         </nav>}
       </section>
     </div>
-  </div>;
+  </div></Localized>;
 }

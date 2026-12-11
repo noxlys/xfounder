@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import {
   Activity, ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Cloud, Code2, Compass,
@@ -7,6 +8,8 @@ import {
   availableStatus, closedStatus, day, displayAudiences, displayKinds, displayStatuses, type Perk, type Status,
 } from "@/lib/model";
 import { tagName } from "@/lib/tags";
+import { getLocale } from "@/lib/locale";
+import { localizedPerk } from "@/lib/translations";
 
 export const moment = (date: Date | string) => new Intl.DateTimeFormat("zh-CN", {
   year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Shanghai",
@@ -27,7 +30,7 @@ const stateIcon = {
 
 export function StatusBadge({ status }: { status: Status }) {
   const Icon = stateIcon[status];
-  return <span className={`status ${status}`}><Icon size={13} aria-hidden />{displayStatuses[status]}</span>;
+  return <Localized><span className={`status ${status}`}><Icon size={13} aria-hidden />{displayStatuses[status]}</span></Localized>;
 }
 
 export function VendorMark({ perk }: { perk: Perk }) {
@@ -42,15 +45,17 @@ export function VendorMark({ perk }: { perk: Perk }) {
   return <span className={`vendor-mark ${colors[perk.data.vendor] ?? "red"}`} aria-hidden><Icon size={20}/></span>;
 }
 
-export function PerkCard({ perk }: { perk: Perk }) {
+export async function PerkCard({ perk }: { perk: Perk }) {
   const { data, status } = perk;
-  return <article className={`perk-card ${closedStatus(status) ? "closed" : ""}`}>
+  const content = localizedPerk(data, perk.translation, await getLocale());
+  return <Localized><article className={`perk-card ${closedStatus(status) ? "closed" : ""}`}>
     <div className="card-head"><VendorMark perk={perk}/><StatusBadge status={status}/></div>
     <div className="card-content">
-      <div className="card-meta"><Link href={`/vendors/${encodeURIComponent(data.vendor.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100))}`}>{data.vendor}</Link><span>·</span>{displayKinds[data.kind]}</div>
-      <h3><Link className="card-link" href={`/p/${perk.slug}`}>{data.title}<ArrowUpRight size={15} aria-hidden /></Link></h3>
-      <p className="card-description">{data.summary}</p>
-      {data.value && <p className="perk-value">{data.value}</p>}
+      <div className="card-meta"><Link href={`/vendors/${encodeURIComponent(data.vendor.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100))}`}><span translate="no">{data.vendor}</span></Link><span>·</span>{displayKinds[data.kind]}</div>
+      <h3><Link className="card-link" href={`/p/${perk.slug}`}><span translate="no">{content.title}</span><ArrowUpRight size={15} aria-hidden /></Link></h3>
+      <p className="card-description" translate="no">{content.summary}</p>
+      {content.translationState && <small className="translation-label">{content.translationState === "machine" ? "Machine translated" : "Reviewed translation"}</small>}
+      {data.value && <p className="perk-value" translate="no">{data.value}</p>}
       <div className="card-tags">{data.tags.filter((tag) => !["free-tier", "credits"].includes(tag)).slice(0, 3).map((tag) =>
         <Link key={tag} href={`/perks?tag=${encodeURIComponent(tag)}`}>{tagName(tag)}</Link>)}</div>
     </div>
@@ -58,19 +63,19 @@ export function PerkCard({ perk }: { perk: Perk }) {
       <span><CircleCheck size={13} aria-hidden /> {since(perk.verified_at)}</span>
       <span>{displayAudiences[data.audiences[0]]}</span>
     </div>
-  </article>;
+  </article></Localized>;
 }
 
 export function SectionHead({ title, href, link, icon }: { title: string; href?: string; link?: string; icon?: "radar" | "calendar" | "clock" | "activity" }) {
   const Icon = { radar: Radio, calendar: CalendarDays, clock: Clock3, activity: Activity }[icon ?? "radar"];
-  return <div className="section-head">
+  return <Localized><div className="section-head">
     <h2><Icon size={18} aria-hidden />{title}</h2>
     {href && <Link href={href}>{link ?? "查看全部"}<ArrowRight size={14} aria-hidden /></Link>}
-  </div>;
+  </div></Localized>;
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="empty"><Compass size={22} aria-hidden />{children}</div>;
+  return <Localized><div className="empty"><Compass size={22} aria-hidden />{children}</div></Localized>;
 }
 
 export const quickFilters = [
@@ -81,17 +86,18 @@ export const quickFilters = [
   { icon: CalendarDays, label: "找黑客松", href: "/events?kind=hackathon" },
 ];
 
-export function EventList({ events }: { events: Perk[] }) {
+export async function EventList({ events }: { events: Perk[] }) {
+  const locale = await getLocale();
   if (!events.length) return <Empty>当前没有符合条件的活动。</Empty>;
-  return <div className="event-list">{events.map((event) => <Link key={event.slug} href={`/p/${event.slug}`} className="event-row">
+  return <Localized><div className="event-list">{events.map((event) => <Link key={event.slug} href={`/p/${event.slug}`} className="event-row">
     <span className="event-date">{event.data.startsAt ? shortDate(event.data.startsAt) : "待定"}</span>
-    <span className="event-name"><strong>{event.data.title}</strong>
-      <small>{event.data.city ?? (event.data.mode === "online" ? "线上" : event.data.vendor)}{event.data.value ? ` · ${event.data.value}` : ""}</small></span>
+      <span className="event-name"><strong translate="no">{localizedPerk(event.data, event.translation, locale).title}</strong>
+      <small><span translate="no">{event.data.city ?? (event.data.mode === "online" ? "线上" : event.data.vendor)}</span>{event.data.value ? ` · ${event.data.value}` : ""}</small></span>
     <StatusBadge status={event.status}/>
-  </Link>)}</div>;
+  </Link>)}</div></Localized>;
 }
 export function FeedLink({ href, label = "RSS" }: { href: string; label?: string }) {
-  return <Link className="button quiet" href={href}><Rss size={15} aria-hidden />{label}</Link>;
+  return <Localized><Link className="button quiet" href={href}><Rss size={15} aria-hidden />{label}</Link></Localized>;
 }
 export function canApply(perk: Perk) {
   return availableStatus(perk.status) || perk.status === "suspect";

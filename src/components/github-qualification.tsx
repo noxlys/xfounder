@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ClientLocalized } from "./language-preference";
 
 type Result = { slug: string; title: string; status: "match" | "close" | "no_match" | "unknown";
   checks: Array<{ label: string; required: number; actual: number | null; passed: boolean | null }> };
@@ -22,7 +23,7 @@ export function GitHubQualification({ signedIn, hasLogin, profile, fetchedAt, la
       setMessage("GitHub 暂时不可用，保留上次的指标和匹配结果。");
     } finally { setPending(false); }
   }
-  return <section className="panel stack" aria-labelledby="github-match-heading">
+  return <ClientLocalized><section className="panel stack" aria-labelledby="github-match-heading">
     <div><h2 id="github-match-heading">GitHub 资格匹配</h2>
       {!signedIn ? <p>登录 GitHub 后可刷新公开账号指标并匹配福利条件。</p>
         : !hasLogin ? <p>当前 GitHub 会话缺少公开登录名，请退出后重新登录以启用匹配。</p>
@@ -38,5 +39,5 @@ export function GitHubQualification({ signedIn, hasLogin, profile, fetchedAt, la
         {check.actual === null ? "缺少数据" : `当前 ${check.actual} ${check.passed ? "✓" : check.actual >= check.required * 0.8 ? "· 接近" : "✕"}`}</li>)}</ul>
     </li>)}</ul>}
     {signedIn && !results.length && <p>目录暂无配置 GitHub 资格规则的福利。</p>}
-  </section>;
+   </section></ClientLocalized>;
 }

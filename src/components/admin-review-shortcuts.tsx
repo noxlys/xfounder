@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { ClientLocalized } from "./language-preference";
 
 export function AdminReviewShortcuts() {
   useEffect(() => {
@@ -16,7 +17,8 @@ export function AdminReviewShortcuts() {
       if (button) {
         event.preventDefault();
         const action = button.dataset.shortcut === "approve" ? "通过" : "驳回";
-        if (window.confirm(`确认${action}当前审核项？`)) button.click();
+        const english = document.documentElement.lang === "en";
+        if (window.confirm(english ? `${button.dataset.shortcut === "approve" ? "Approve" : "Reject"} the current review item?` : `确认${action}当前审核项？`)) button.click();
         return;
       }
       if (event.key.toLowerCase() === "j" || event.key === "ArrowDown") {
@@ -36,5 +38,5 @@ export function AdminReviewShortcuts() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-  return <p className="shortcut-help" aria-label="键盘快捷键">快捷键：A 通过 · R 驳回 · J/K 或方向键切换审核项（输入框内不会触发）</p>;
+  return <ClientLocalized><p className="shortcut-help" aria-label="键盘快捷键">快捷键：A 通过 · R 驳回 · J/K 或方向键切换审核项（输入框内不会触发）</p></ClientLocalized>;
 }

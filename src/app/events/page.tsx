@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import { Empty, EventList, shortDate } from "@/components/ui";
@@ -5,7 +6,8 @@ import { listPerks, queryString, readFilters } from "@/lib/catalog";
 import { tagName, tagOptions } from "@/lib/tags";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "活动日历" };
+import { localizedMetadata } from "@/lib/page-metadata";
+export async function generateMetadata() { return localizedMetadata("活动日历"); }
 const dateKey = (date: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(date);
 
 export default async function Events({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -20,7 +22,7 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
   const tags = tagOptions(all.flatMap((p) => p.data.tags));
   const view = ["calendar", "city"].includes(filters.view ?? "") ? filters.view : "list";
   const grouped = Object.groupBy(events, (p) => p.data.city ?? "线上");
-  return <div className="wrap content-page">
+  return <Localized><div className="wrap content-page">
     <div className="page-heading"><div><h1>开发者活动</h1><p>查找黑客松、线上活动和城市 Meetup。日历使用北京时间。</p></div>
       <a className="button quiet" href={`/calendar.ics${queryString(filters)}`}><CalendarDays size={16} aria-hidden/>导出日历</a></div>
     <form className="event-filters" action="/events">
@@ -50,5 +52,5 @@ export default async function Events({ searchParams }: { searchParams: Promise<R
     </section> : view === "city" ? <div className="city-groups">{Object.entries(grouped).length ? Object.entries(grouped).map(([city, items]) =>
       <section className="panel" key={city}><h2>{city}</h2><EventList events={items ?? []}/></section>) : <Empty>当前没有符合条件的活动。</Empty>}</div>
       : <div className="panel"><EventList events={events}/></div>}
-  </div>;
+  </div></Localized>;
 }

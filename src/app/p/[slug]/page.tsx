@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,6 +10,8 @@ import { closedStatus, displayAudiences, displayKinds, eventKind } from "@/lib/m
 import { canApply, moment, PerkCard, since, StatusBadge, VendorMark } from "@/components/ui";
 import { tagName } from "@/lib/tags";
 import { bookmark, correctPerk, feedback } from "@/app/actions";
+import { getLocale } from "@/lib/locale";
+import { localizedPerk } from "@/lib/translations";
 
 export const dynamic = "force-dynamic";
 const verification = { human: "人工", auto: "自动巡检", community: "社区确认" };
@@ -18,7 +21,8 @@ type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ feedba
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const perk = await getPerk((await params).slug);
-  return perk ? { title: perk.data.title, description: perk.data.summary, alternates: { canonical: `/p/${perk.slug}` } } : {};
+  const content = perk && localizedPerk(perk.data, perk.translation, await getLocale());
+  return perk && content ? { title: content.title, description: content.summary, alternates: { canonical: `/p/${perk.slug}` } } : {};
 }
 
 export default async function Detail({ params, searchParams }: Props) {
@@ -29,6 +33,7 @@ export default async function Detail({ params, searchParams }: Props) {
     getPerk(slug), listPerks(), versions(slug, historyPage), getIdentity(),
   ]);
   if (!perk) notFound();
+  const content = localizedPerk(perk.data, perk.translation, await getLocale());
   const [saved] = identity ? await sql`select claimed,remind from bookmarks where identity=${identity.key} and slug=${slug}` : [];
   const { data, status } = perk;
   const event = eventKind(data.kind);
@@ -56,11 +61,11 @@ export default async function Detail({ params, searchParams }: Props) {
     ...(data.deadline && data.evidence.some((item) => item.field === "deadline") ? { validThrough: data.deadline } : {}),
   };
   const messages = { saved: "已收到反馈。", limited: "同一条福利每 24 小时可反馈一次。", reason: "请为失效或变更选择原因。" };
-  return <div className="wrap content-page detail-page">
+  return <Localized><div className="wrap content-page detail-page">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, "\\u003c") }}/>
     <div className="breadcrumb"><Link href={event ? "/events" : "/perks"}>{event ? "活动" : "福利库"}</Link><span>/</span>{displayKinds[data.kind]}</div>
-    <div className="detail-heading"><VendorMark perk={perk}/><div><div className="card-meta">{data.vendor} · {displayKinds[data.kind]}</div>
-      <h1>{data.title}</h1><p>{data.summary}</p></div><StatusBadge status={status}/></div>
+     <div className="detail-heading"><VendorMark perk={perk}/><div><div className="card-meta">{data.vendor} · {displayKinds[data.kind]}</div>
+       <h1 translate="no">{content.title}</h1><p translate="no">{content.summary}</p>{content.translationState && <small className="translation-label">{content.translationState === "reviewed" ? "Reviewed translation" : "Machine translated"}</small>}</div><StatusBadge status={status}/></div>
     {(closedStatus(status) || ["suspect", "paused"].includes(status)) && <div className={`notice ${status}`}><StatusBadge status={status}/> {perk.reason}</div>}
     <div className="detail-grid">
       <aside className="detail-aside">
@@ -90,14 +95,14 @@ export default async function Detail({ params, searchParams }: Props) {
       <div className="detail-main">
         <section className="panel"><h2>申请资格</h2><div className="tag-row">{data.audiences.map((audience) =>
           <Link key={audience} href={`/perks?aud=${audience}`}>{displayAudiences[audience]}</Link>)}</div>
-          <p>{data.eligibility ?? "具体资格与限制请见官方资料。"}</p>
+           {content.eligibility ? <p translate="no">{content.eligibility}</p> : <p>具体资格与限制请见官方资料。</p>}
           <a href={data.officialUrl} target="_blank" rel="noopener noreferrer">查看官方资料 <ArrowUpRight size={14} aria-hidden/></a>
         </section>
         <section className="panel"><h2>标签</h2><div className="tag-row">{data.tags.map((tag) =>
           <Link key={tag} href={`/perks?tag=${encodeURIComponent(tag)}`}>{tagName(tag)}<small>{tag}</small></Link>)}</div>
           <p>点击标签查看同类福利，也可以直接搜索 oss、student、startup、ai 等关键词。</p>
         </section>
-        {data.steps.length > 0 && <section className="panel"><h2>领取步骤</h2><ol>{data.steps.map((step, i) => <li key={i}>{step}</li>)}</ol></section>}
+         {content.steps.length > 0 && <section className="panel"><h2>领取步骤</h2><ol>{content.steps.map((step, i) => <li translate="no" key={i}>{step}</li>)}</ol></section>}
         <section className="panel"><h2>原文证据</h2>
           {data.evidence.map((item, i) => <blockquote key={i}><p>{item.quote}</p><a href={item.url} target="_blank" rel="noopener noreferrer">{evidenceLabels[item.field]} · {new URL(item.url).hostname} <ArrowUpRight size={13} aria-hidden/></a></blockquote>)}
         </section>
@@ -132,5 +137,5 @@ export default async function Detail({ params, searchParams }: Props) {
       </div>
     </div>
     {recommendations.length > 0 && <section className="recommendations"><h2>{closedStatus(status) ? "可领取的替代福利" : "相似福利"}</h2><div className="cards">{recommendations.map((p) => <PerkCard perk={p} key={p.slug}/>)}</div></section>}
-  </div>;
+  </div></Localized>;
 }
