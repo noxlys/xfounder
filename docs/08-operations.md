@@ -34,6 +34,8 @@ npm run db:setup
 
 邮件周报把 `/feeds` 当前福利库筛选写入订阅记录，支持福利类型、标签、人群、城市、地区、金额和状态条件。首次发送窗口为最近 7 天；后续只选择上次发送后新建或更新、且仍匹配条件的条目。退订链接带用途签名，POST 确认后删除该邮箱筛选组合，之后不会再进入发送队列。运行 `npm run subscriptions:check` 覆盖标签/人群/城市组合及更新条目筛选。
 
+Discord、飞书和 Telegram 通知要求启用 GitHub 登录、`AUTH_SECRET` 至少 32 字符，以及常驻 worker。用户在 `/me/notifications` 提供 Discord webhook、飞书自定义机器人 webhook，或 Telegram Bot Token 与 chat ID；服务端严格限制 webhook 主机/路径，先向目标发送测试消息，成功后才加密保存。凭据以 `AUTH_SECRET` 的 SHA-256 派生密钥使用 AES-256-GCM 加密，轮换 `AUTH_SECRET` 前需先删除旧订阅并重新添加，否则旧凭据无法解密。每次发布或更新在同一数据库事务中创建 `(subscription,福利,版本)` 唯一投递项，投递时重新检查筛选与当前状态；失败以 1 分钟起指数退避，最多 8 次，错误记录只含 HTTP 状态码或固定错误类别。取消订阅会删除加密凭据并级联清理未投递项。运行 `npm run channels:check` 验证隔离数据库中的加密、授权边界数据、队列去重、成功投递和失败重试；测试网络请求使用 mock fetch，不访问外部服务。
+
 上线前运行 `npm run db:setup` 为已有书签添加 `remind` 字段；迁移保留原有的默认提醒行为。运行 `npm run subscriptions:check` 验证到期窗口、状态排除和筛选 RSS，运行 `npm run e2e:check` 验证访客及两个签名登录 fixture 的状态隔离。登录 fixture 使用测试专用密钥本地签发，不访问 GitHub OAuth 或发送邮件。
 
 后台巡检遵循来源站 robots.txt；明确禁止或暂时无法读取规则时停止抓取，并在检查记录中标为 blocked。域名请求（含 robots 请求及并发任务）按域名串行预约，默认至少间隔 5 秒，并遵守更长的 Crawl-delay；超过 60 秒的来源等待人工复核。检查周期根据福利类别、连续稳定次数、社区反馈量及截止日期调整；AI API 最长 7 天，其他长期 active 福利最长 30 天，活动和促销采用更短周期。运行 `npm run crawl-policy:check` 验证策略和边界。

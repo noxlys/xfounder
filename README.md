@@ -42,7 +42,7 @@ npm run dev
 
 ## 当前实现范围
 
-这版用单个 Next.js 应用、Postgres 和独立任务进程，支持 Meilisearch 检索及 `pg_trgm` 故障回退，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、全站英文界面、R2 和托管任务编排尚未交付。GitHub 和 Resend 需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
+这版用单个 Next.js 应用、Postgres 和独立任务进程，支持 Meilisearch 检索及 `pg_trgm` 故障回退，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、全站英文界面、R2 和托管任务编排尚未交付。GitHub、Resend 与频道机器人需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
 
 运行 `npm run check` 和 `npm run build` 检查类型和生产构建。
 
@@ -69,6 +69,7 @@ npm run dev
 - `npm run subscriptions:check` 在本机临时 schema 验证截止提醒窗口、去重、偏好与状态排除，以及筛选 RSS 的稳定 URL、XML 转义、链接、时间和失效状态。
 - 邮件周报沿用福利库筛选 URL，按标签、人群、城市及其他筛选条件投递；每期仅含首次订阅最近 7 天或上次发送后新建/更新的匹配福利。签名退订会删除对应邮箱与筛选组合。
 - Meilisearch 为可选搜索后端。配置 `MEILI_URL`、`MEILI_API_KEY` 后运行 `npm run search:rebuild`，再设置 `SEARCH_PROVIDER=meilisearch`。发布事务自动追加 `search_outbox`，worker 确认索引异步任务成功后完成待办，失败指数退避重试；归档删除索引文档。`npm run search:index:check` 比较条目与版本，`npm run search:sync:check` 使用独立本机 Meilisearch 索引和 PostgreSQL schema 验证完整同步及回退。
+- 登录用户可在 `/me/notifications` 配置 Discord、飞书或 Telegram 福利通知，筛选标签、人群和城市；订阅需先成功发送测试消息。Webhook/Bot 凭据使用 `AUTH_SECRET` 派生的 AES-256-GCM 密钥加密，服务端不回显；福利版本在发布事务中写入去重队列，worker 最多重试 8 次。需启用 GitHub 登录、设置至少 32 字符 `AUTH_SECRET` 并持续运行 `npm run worker`。`npm run channels:check` 用隔离 schema 和 mock HTTP 验证凭据、消息格式、筛选、去重和退避，不向真实频道发送消息。
 - 福利可附 `githubRequirements` JSON 资格规则（`minAccountAgeDays`、`minPublicRepos`、`minFollowers`、`minPublicGists`）。登录用户在“我的收藏”页手动刷新 GitHub 公开账号指标，逐条查看符合/接近/不符合/数据不足和条件差异；刷新失败保留最近一次结果并显示错误状态。只存 GitHub 返回的公开统计，不存 access token。运行 `npm run github-qualification:check` 验证规则与失败回退。
 - `npm run crawl-policy:check` 覆盖 robots 允许/拒绝/不可用策略、含并发预约的域名最小间隔，以及按福利类型、稳定次数、反馈热度和截止日期计算的巡检周期。
 - 巡检变更提议保留字段旧值/新值、对应快照和 0–100% 置信度；审核员可逐字段接受或驳回。审核台同时按时间显示用户反馈权重与自动巡检记录，人工决定写入审计日志。
