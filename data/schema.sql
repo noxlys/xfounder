@@ -176,6 +176,19 @@ create table if not exists channel_deliveries (
   unique(subscription_id,slug,version)
 );
 create index if not exists channel_deliveries_pending_idx on channel_deliveries(next_attempt_at,id) where state='pending';
+create table if not exists perk_translations (
+  slug text not null references perks(slug) on delete cascade,
+  locale text not null check (locale='en'),
+  title text not null,
+  summary text not null,
+  eligibility text,
+  steps jsonb not null default '[]',
+  source_hash text not null check (source_hash ~ '^[a-f0-9]{64}$'),
+  state text not null check (state in ('machine','reviewed')),
+  reviewed_by text,
+  updated_at timestamptz not null default now(),
+  primary key(slug,locale)
+);
 create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
 create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
 alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;

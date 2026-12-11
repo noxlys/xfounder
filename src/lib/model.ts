@@ -59,12 +59,17 @@ export const perkSchema = z.object({
 
 export type PerkData = z.infer<typeof perkSchema>;
 export type Status = typeof statuses[number];
+export type EnglishTranslation = {
+  slug: string; title: string; summary: string; eligibility: string | null; steps: string[];
+  source_hash: string; state: "machine" | "reviewed"; updated_at: Date; reviewed_by: string | null;
+};
 export type Perk = {
   slug: string; official_key: string; data: PerkData; status: Status; reason: string; version: number;
   created_at: Date; updated_at: Date; verified_at: Date | null; verified_by: string | null;
   confirms: number; reports: number; next_check_at: Date | null;
   fail_streak: number; last_failure_at: Date | null; stable_count: number;
   snapshot_id: number | null;
+  translation?: EnglishTranslation;
 };
 export type Filters = Record<string, string | undefined>;
 export const displayKinds = { program: "长期计划", free_tier: "免费档", promo: "限时福利", hackathon: "黑客松", meetup: "Meetup", grant: "开源资助" };

@@ -5,6 +5,7 @@ import {
 } from "./model";
 import { tagName } from "./tags";
 import { meiliSearch } from "./search";
+import type { EnglishTranslation } from "./model";
 
 export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
 const filterValues: Record<string, readonly string[]> = {
@@ -51,7 +52,17 @@ function withStatus(perk: Perk): Perk {
 
 export async function getPerk(slug: string) {
   const [perk] = await sql<Perk[]>`select * from perks where slug = ${slug}`;
-  return perk ? withStatus(perk) : null;
+  if (!perk) return null;
+  return withStatus(await attachEnglishTranslations([perk]).then((rows) => rows[0]!));
+}
+
+export async function attachEnglishTranslations(perks: Perk[]) {
+  if (!perks.length) return perks;
+  const slugs = [...new Set(perks.map((perk) => perk.slug))];
+  const rows = await sql<EnglishTranslation[]>`select slug,title,summary,eligibility,steps,source_hash,state,updated_at,reviewed_by
+    from perk_translations where locale='en' and slug = any(${sql.array(slugs)}::text[])`;
+  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  return perks.map((perk) => ({ ...perk, ...(bySlug.has(perk.slug) ? { translation: bySlug.get(perk.slug)! } : {}) }));
 }
 
 export function matchesFilters(perk: Perk, filters: Filters) {
@@ -87,7 +98,8 @@ export async function listPerks(filters: Filters = {}, events = false) {
     const where = matching.reduce((clause, condition) => sql`${clause} and ${condition}`, sql`true`);
     sourceRows = await sql<Perk[]>`select * from perks where ${where} order by created_at desc, slug`;
   }
-  const rows = sourceRows.map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
+  const translated = await attachEnglishTranslations(sourceRows);
+  const rows = translated.map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
   const time = (p: Perk) => Date.parse(p.data.deadline ?? (events ? p.data.startsAt : p.data.endsAt) ?? "") || Infinity;
   const sorting = filters.sort ?? (events ? "deadline" : "");
   if (sorting === "newest") rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || a.slug.localeCompare(b.slug));

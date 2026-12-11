@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -30,9 +31,9 @@ export default async function CollectionPage({ params }: Props) {
   const perks = await listPerks({ status: "all" });
   const bySlug = new Map(perks.map((perk) => [perk.slug, perk]));
   const items = collection.items.flatMap((slug) => bySlug.has(slug) ? [bySlug.get(slug)!] : []);
-  return <div className="wrap content-page"><div className="breadcrumb"><Link href="/collections">福利合集</Link><span>/</span>{collection.title}</div>
+  return <Localized><div className="wrap content-page"><div className="breadcrumb"><Link href="/collections">福利合集</Link><span>/</span>{collection.title}</div>
     <div className="page-heading"><div><h1>{collection.title}</h1><p>{collection.description}</p></div></div>
     {items.length ? <div className="cards">{items.map((perk) => <PerkCard key={perk.slug} perk={perk}/>)}</div>
       : <div className="panel"><p>此合集中的条目目前不可用。</p></div>}
-  </div>;
+  </div></Localized>;
 }

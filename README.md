@@ -42,9 +42,15 @@ npm run dev
 
 ## 当前实现范围
 
-这版用单个 Next.js 应用、Postgres 和独立任务进程，支持 Meilisearch 检索及 `pg_trgm` 故障回退，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、全站英文界面、R2 和托管任务编排尚未交付。GitHub、Resend 与频道机器人需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
+这版用单个 Next.js 应用、Postgres 和独立任务进程，支持 Meilisearch 检索及 `pg_trgm` 故障回退、中文/英文界面和福利英文翻译审核，快照保存在数据库，RSS 直接读取已发布条目。PRD 的 300 条经核验数据、R2 和托管任务编排尚未交付。GitHub、Resend 与频道机器人需要实际账户配置后做生产联调。活动数据只覆盖种子条目和已配置来源，主办方 ICS 可以在审核台添加。
 
 运行 `npm run check` 和 `npm run build` 检查类型和生产构建。
+
+## 双语界面与福利翻译
+
+页面顶部导航中的语言按钮可切换中文和英文；选择保存在 `xf_lang` 一年期、`SameSite=Lax` cookie 中。缺少英文界面词条时显示中文原文。福利英文标题、摘要、资格和步骤独立存储，并绑定中文源字段 SHA-256 指纹；源字段修改后英语界面立即回退到中文，避免展示过期翻译。卡片和详情会标明机器翻译或人工审核。
+
+管理员在 `/admin?tab=translations` 可生成英文草稿、修改并保存人工审核版。机器翻译使用 `ANTHROPIC_API_KEY` 和 `ANTHROPIC_MODEL` 调用 Anthropic Messages API；机器生成受管理员权限和速率限制保护，不覆盖仍有效的人工审核稿。保存使用源文指纹和译文更新时间防止并发编辑互相覆盖。运行 `npm run translations:check` 在本地随机隔离 PostgreSQL schema 验证机器生成解析、原文回退、审核状态、过期源文拒绝和并发更新保护；`npm run e2e:check` 覆盖语言偏好持久化与英文页面表单。
 
 ## 数据导出与目录报告
 

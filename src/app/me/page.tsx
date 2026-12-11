@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { Bookmark, GitFork } from "lucide-react";
 import { githubEnabled } from "@/auth";
@@ -9,7 +10,8 @@ import { closedStatus, day, effectiveStatus, type Perk } from "@/lib/model";
 import { matchGitHubRequirements } from "@/lib/github-qualification";
 import { GitHubQualification } from "@/components/github-qualification";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "我的收藏" };
+import { localizedMetadata } from "@/lib/page-metadata";
+export async function generateMetadata() { return localizedMetadata("我的收藏"); }
 
 export default async function Me() {
   const identity = await getIdentity();
@@ -26,7 +28,7 @@ export default async function Me() {
   const matches = eligible.filter((perk) => !closedStatus(effectiveStatus(perk.data, perk.status))).map((perk) => ({
     slug: perk.slug, title: perk.data.title, ...matchGitHubRequirements(perk.data, profileForMatch)!,
   }));
-  return <div className="wrap content-page narrow">
+  return <Localized><div className="wrap content-page narrow">
     <div className="page-heading"><div><h1>我的收藏</h1><p>{identity?.signedIn ? `已登录 · ${identity.name ?? "GitHub"}` : "访客收藏保存在当前浏览器的身份下。"} </p></div>
       {githubEnabled && <form action={identity?.signedIn ? logout : login}><button className="button quiet"><GitFork size={17} aria-hidden/>{identity?.signedIn ? "退出" : "GitHub 登录"}</button></form>}</div>
     <div className="panel">{items.length ? <div className="saved-list">{items.map((p) => <article key={p.slug}><div>
@@ -41,5 +43,5 @@ export default async function Me() {
        <Link className="button quiet" href="/me/notifications">管理通知订阅</Link></section>}
      <section className="panel"><h2>变更提醒</h2>{notices.length ? <ul className="timeline">{notices.map((entry) =>
       <li key={entry.id}><time>{moment(entry.created_at)}</time><Link href={`/p/${entry.slug}`}>{entry.message}</Link></li>)}</ul> : <p>暂无新提醒。</p>}</section>
-  </div>;
+  </div></Localized>;
 }
