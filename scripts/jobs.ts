@@ -9,6 +9,8 @@ import {
 } from "../src/lib/model";
 import { propose, proposalConfidence, type Candidate, type Snapshot, type Source } from "../src/lib/workflow";
 import { sendMail } from "../src/lib/mail";
+import { matchesFilters } from "../src/lib/catalog";
+import { decryptChannelSecret, deliveryError, sendChannelMessage, type ChannelProvider } from "../src/lib/channels";
 import { signedToken, siteUrl } from "../src/lib/identity";
 import { crawl, CrawlError, readPage } from "./crawl";
 import { extractFields } from "./extract";
@@ -491,4 +493,49 @@ export async function syncSearchIndex() {
       }
     }
   });
+}
+
+export async function deliverChannelNotifications(fetcher: typeof fetch = fetch) {
+  const claimed = await sql.begin(async (tx) => {
+    const rows = await tx<{ id: number }[]>`select id from channel_deliveries
+      where state='pending' and next_attempt_at<=now() and (lease_until is null or lease_until<=now())
+      order by id limit 20 for update skip locked`;
+    const ids = rows.map((row) => row.id);
+    if (ids.length) await tx`update channel_deliveries set lease_until=now()+interval '2 minutes' where id in ${tx(ids)}`;
+    return ids;
+  });
+  for (const id of claimed) {
+    const [delivery] = await sql<{ id: number; attempts: number; slug: string; version: number; data: PerkData;
+      status: Perk["status"]; subscription_id: string; provider: ChannelProvider; filters: Record<string, string>;
+      secret_ciphertext: string }[]>`select d.id,d.attempts,d.slug,d.version,p.data,p.status,s.id as subscription_id,
+        s.provider,s.filters,s.secret_ciphertext from channel_deliveries d
+        join perks p on p.slug=d.slug join channel_subscriptions s on s.id=d.subscription_id
+        where d.id=${id} and s.enabled`;
+    if (!delivery) {
+      await sql`update channel_deliveries set state='skipped',lease_until=null where id=${id}`;
+      continue;
+    }
+    try {
+      const perk: Perk = { ...({} as Perk), slug: delivery.slug, version: delivery.version, data: delivery.data, status: delivery.status };
+      if (closedStatus(effectiveStatus(perk.data, perk.status)) || !matchesFilters(perk, readFilters(delivery.filters))) {
+        await sql`update channel_deliveries set state='skipped',lease_until=null where id=${id}`;
+        continue;
+      }
+      const secret = decryptChannelSecret(delivery.secret_ciphertext);
+      await sendChannelMessage(delivery.provider, secret, { title: delivery.data.title,
+        deadline: delivery.data.deadline ?? delivery.data.endsAt ?? null,
+        verifiedAt: (await sql<{ verified_at: Date | null }[]>`select verified_at from perks where slug=${delivery.slug}`)[0]?.verified_at?.toISOString().slice(0, 10) ?? null,
+        url: `${siteUrl()}/p/${encodeURIComponent(delivery.slug)}` }, fetcher);
+      await sql`update channel_deliveries set state='sent',sent_at=now(),lease_until=null,last_error=null where id=${id}`;
+    } catch (error) {
+      const attempts = delivery.attempts + 1;
+      const code = deliveryError(error);
+      if (attempts >= 8) await sql`update channel_deliveries set state='failed',attempts=${attempts},last_error=${code},lease_until=null where id=${id}`;
+      else {
+        const delay = Math.min(21600, 60 * 2 ** Math.min(attempts - 1, 8));
+        await sql`update channel_deliveries set attempts=${attempts},last_error=${code},lease_until=null,
+          next_attempt_at=now()+${delay}*interval '1 second' where id=${id}`;
+      }
+    }
+  }
 }

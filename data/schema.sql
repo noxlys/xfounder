@@ -150,6 +150,32 @@ create table if not exists github_profiles (
   checked_at timestamptz not null,
   last_error text
 );
+create table if not exists channel_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  identity text not null,
+  provider text not null check (provider in ('discord','feishu','telegram')),
+  filters jsonb not null default '{}',
+  secret_ciphertext text not null,
+  enabled boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(identity,provider,filters)
+);
+create table if not exists channel_deliveries (
+  id bigint generated always as identity primary key,
+  subscription_id uuid not null references channel_subscriptions(id) on delete cascade,
+  slug text not null references perks(slug),
+  version int not null,
+  state text not null default 'pending' check (state in ('pending','sent','failed','skipped')),
+  attempts int not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  lease_until timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz,
+  unique(subscription_id,slug,version)
+);
+create index if not exists channel_deliveries_pending_idx on channel_deliveries(next_attempt_at,id) where state='pending';
 create index if not exists pipeline_metrics_created_idx on pipeline_metrics (created_at desc);
 create index if not exists pipeline_metrics_source_idx on pipeline_metrics (source_id, created_at desc);
 alter table pipeline_metrics drop constraint if exists pipeline_metrics_outcome_check;

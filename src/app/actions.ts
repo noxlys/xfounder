@@ -11,6 +11,8 @@ import { normalizeUrl, publicUrl } from "@/lib/model";
 import { recordSignal } from "@/lib/workflow";
 import { queryString, readFilters } from "@/lib/catalog";
 import { sendMail } from "@/lib/mail";
+import { channelProviders, decryptChannelSecret, encryptChannelSecret, sendChannelMessage, validateChannelSecret,
+  type ChannelProvider } from "@/lib/channels";
 
 export async function login() {
   if (githubEnabled) await signIn("github", { redirectTo: "/me" });
@@ -117,4 +119,46 @@ export async function subscribe(form: FormData) {
     catch { redirect(next("failed")); }
   }
   redirect(next("sent"));
+}
+
+export async function saveChannelSubscription(form: FormData) {
+  const identity = await getIdentity();
+  if (!identity?.signedIn) redirect("/me?result=login-required");
+  const provider = z.enum(channelProviders).safeParse(String(form.get("provider") ?? ""));
+  const id = String(form.get("id") ?? "").trim();
+  const rawSecret = String(form.get("secret") ?? "").trim().slice(0, 1000);
+  if (!provider.success || (id && !z.uuid().safeParse(id).success)) redirect("/me/notifications?result=invalid");
+  if (!await rateLimit(`channel-setup:${identity.key}`, 8, 3600)) redirect("/me/notifications?result=limited");
+  const filters = Object.fromEntries(Object.entries(readFilters(new URLSearchParams([
+    ["tag", String(form.get("tag") ?? "").trim()], ["aud", String(form.get("aud") ?? "").trim()],
+    ["city", String(form.get("city") ?? "").trim()],
+  ]))).filter(([, value]) => value));
+  let secret = "";
+  if (rawSecret) {
+    try { secret = validateChannelSecret(provider.data, rawSecret); }
+    catch { redirect("/me/notifications?result=invalid-secret"); }
+  } else if (id) {
+    const [current] = await sql<{ secret_ciphertext: string; provider: ChannelProvider }[]>`
+      select secret_ciphertext,provider from channel_subscriptions where id=${id} and identity=${identity.key}`;
+    if (!current || current.provider !== provider.data) redirect("/me/notifications?result=invalid");
+    try { secret = decryptChannelSecret(current.secret_ciphertext); } catch { redirect("/me/notifications?result=invalid-secret"); }
+  } else redirect("/me/notifications?result=invalid-secret");
+  try {
+    await sendChannelMessage(provider.data, secret, { title: "xFounder 通知订阅已验证", deadline: null,
+      verifiedAt: new Date().toISOString().slice(0, 10), url: `${siteUrl()}/me/notifications` });
+  } catch { redirect("/me/notifications?result=delivery-failed"); }
+  await sql`insert into channel_subscriptions (identity,provider,filters,secret_ciphertext) values
+    (${identity.key},${provider.data},${sql.json(filters)},${encryptChannelSecret(secret)})
+    on conflict (identity,provider,filters) do update set secret_ciphertext=excluded.secret_ciphertext,
+      enabled=true,updated_at=now()`;
+  revalidatePath("/me/notifications");
+  redirect("/me/notifications?result=saved");
+}
+
+export async function deleteChannelSubscription(id: string) {
+  const identity = await getIdentity();
+  if (!identity?.signedIn || !z.uuid().safeParse(id).success) redirect("/me/notifications?result=login-required");
+  await sql`delete from channel_subscriptions where id=${id} and identity=${identity.key}`;
+  revalidatePath("/me/notifications");
+  redirect("/me/notifications?result=removed");
 }

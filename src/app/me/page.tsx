@@ -37,7 +37,9 @@ export default async function Me() {
        <Empty><p>还没有收藏的福利。</p><Link href="/perks">浏览福利库</Link></Empty>}</div>
     <GitHubQualification signedIn={Boolean(identity?.signedIn)} hasLogin={Boolean(identity?.login)} profile={Boolean(profile[0])}
       fetchedAt={profile[0]?.fetched_at.toISOString() ?? null} lastError={profile[0]?.last_error ?? null} results={matches}/>
-    <section className="panel"><h2>变更提醒</h2>{notices.length ? <ul className="timeline">{notices.map((entry) =>
+     {identity?.signedIn && <section className="panel"><h2>通知渠道</h2><p>将符合筛选条件的福利更新发送到 Discord、飞书或 Telegram。</p>
+       <Link className="button quiet" href="/me/notifications">管理通知订阅</Link></section>}
+     <section className="panel"><h2>变更提醒</h2>{notices.length ? <ul className="timeline">{notices.map((entry) =>
       <li key={entry.id}><time>{moment(entry.created_at)}</time><Link href={`/p/${entry.slug}`}>{entry.message}</Link></li>)}</ul> : <p>暂无新提醒。</p>}</section>
   </div>;
 }

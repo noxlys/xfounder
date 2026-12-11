@@ -27,8 +27,15 @@ test("claimed status and reminder preference persist across signed-in sessions w
     await expect(sameUser.getByRole("button", { name: "取消已领取" })).toBeVisible();
     await expect(sameUser.getByRole("button", { name: "开启截止提醒" })).toBeVisible();
     await expect(sameUser.getByRole("heading", { name: "GitHub 资格匹配" })).toBeVisible();
-    await expect(sameUser.getByText("符合", { exact: true })).toBeVisible();
+    await expect(sameUser.getByText("符合", { exact: true }).first()).toBeVisible();
     await expect(sameUser.getByRole("button", { name: "刷新 GitHub 指标" })).toBeVisible();
+    await sameUser.getByRole("link", { name: "管理通知订阅" }).click();
+    await expect(sameUser.getByRole("heading", { name: "通知订阅", exact: true })).toBeVisible();
+    await expect(sameUser.getByRole("heading", { name: "Discord" })).toBeVisible();
+    await expect(sameUser.getByRole("heading", { name: "飞书" })).toBeVisible();
+    await expect(sameUser.getByRole("heading", { name: "Telegram" })).toBeVisible();
+    await expect(sameUser.getByRole("button", { name: "发送测试消息并订阅" })).toHaveCount(3);
+    await sameUser.goto("/me");
     await sameUser.getByRole("button", { name: "取消已领取" }).click();
     await expect(sameUser.getByRole("button", { name: "标记已领取" })).toBeVisible();
     await sameUser.getByRole("button", { name: "开启截止提醒" }).click();
@@ -40,6 +47,7 @@ test("claimed status and reminder preference persist across signed-in sessions w
     await expect(otherUser.getByText("已登录 · Fixture bookmark-user-b")).toBeVisible();
     await expect(otherUser.getByText("还没有收藏的福利。")).toBeVisible();
     await expect(otherUser.getByText("数据不足", { exact: true }).first()).toBeVisible();
+    await expect(otherUser.getByRole("link", { name: "管理通知订阅" })).toBeVisible();
     await otherUser.goto("/p/e2e-fixture-benefit");
     await expect(otherUser.getByRole("button", { name: "收藏福利", exact: true })).toBeVisible();
     await expect(otherUser.getByRole("button", { name: "取消已领取" })).toHaveCount(0);

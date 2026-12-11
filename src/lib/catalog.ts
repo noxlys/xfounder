@@ -194,6 +194,9 @@ export async function publishPerk(tx: Transaction, {
     values (${slug}, ${version}, ${tx.json(data)}, ${next}, ${reason}, ${actor}, ${tx.json(diff as never)})
   `;
   await tx`insert into search_outbox (slug,version) values (${slug},${version}) on conflict (slug,version) do nothing`;
+  await tx`insert into channel_deliveries (subscription_id,slug,version)
+    select id,${slug},${version} from channel_subscriptions where enabled
+    on conflict (subscription_id,slug,version) do nothing`;
   if (existing && (Object.keys(diff).length || existing.reason !== reason)) {
     await tx`insert into notices (identity, slug, event_key, message)
       select identity, slug, ${`v${version}`}, ${`${data.title} · ${reason}`} from bookmarks where slug = ${slug}
