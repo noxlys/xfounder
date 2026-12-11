@@ -1,11 +1,12 @@
 import { sql, type Transaction } from "./db";
 import {
   availableStatus, closedStatus, day, displayAudiences, displayKinds, effectiveStatus, eventKind, includesQuote,
-  normalizeText, normalizeUrl, perkSchema, type Filters, type Perk, type PerkData, type Status,
+  normalizeText, normalizeUrl, perkSchema, verificationEvidenceMissing, type Filters, type Perk, type PerkData, type Status,
 } from "./model";
 import { tagName } from "./tags";
 import { meiliSearch } from "./search";
 import type { EnglishTranslation } from "./model";
+import { verifiedEvidence, type EvidenceSnapshot } from "./evidence-linking";
 
 export const queryKeys = ["q", "kind", "aud", "region", "card", "tag", "status", "sort", "min", "max", "city", "mode", "view", "month", "page"];
 const filterValues: Record<string, readonly string[]> = {
@@ -53,7 +54,14 @@ function withStatus(perk: Perk): Perk {
 export async function getPerk(slug: string) {
   const [perk] = await sql<Perk[]>`select * from perks where slug = ${slug}`;
   if (!perk) return null;
-  return withStatus(await attachEnglishTranslations([perk]).then((rows) => rows[0]!));
+  const [checked] = await attachEvidenceVerification([perk]);
+  return withStatus(await attachEnglishTranslations([checked!]).then((rows) => rows[0]!));
+}
+
+export async function attachEvidenceVerification(perks: Perk[]) {
+  const ids = [...new Set(perks.flatMap((perk) => perk.data.evidence.flatMap((item) => item.snapshot ? [item.snapshot] : [])))];
+  const snapshots = ids.length ? await sql<EvidenceSnapshot[]>`select id,url,body from snapshots where id=any(${sql.array(ids)}::int[])` : [];
+  return perks.map((perk) => verifiedEvidence(perk, snapshots));
 }
 
 export async function attachEnglishTranslations(perks: Perk[]) {
@@ -98,7 +106,7 @@ export async function listPerks(filters: Filters = {}, events = false) {
     const where = matching.reduce((clause, condition) => sql`${clause} and ${condition}`, sql`true`);
     sourceRows = await sql<Perk[]>`select * from perks where ${where} order by created_at desc, slug`;
   }
-  const translated = await attachEnglishTranslations(sourceRows);
+  const translated = await attachEnglishTranslations(await attachEvidenceVerification(sourceRows));
   const rows = translated.map(withStatus).filter((p) => (!events || eventKind(p.data.kind)) && matchesFilters(p, filters));
   const time = (p: Perk) => Date.parse(p.data.deadline ?? (events ? p.data.startsAt : p.data.endsAt) ?? "") || Infinity;
   const sorting = filters.sort ?? (events ? "deadline" : "");
@@ -167,7 +175,8 @@ export async function publishPerk(tx: Transaction, {
     }
   }
   // Machine transitions reuse the validated published payload.
-  if (actor !== "system") {
+  if (verifiedAt && verificationEvidenceMissing(data).length) throw Error("evidence:missing");
+  if (actor !== "system" || verifiedAt) {
     data = perkSchema.parse(data);
     for (const evidence of data.evidence) {
       if (!evidence.snapshot) continue;
@@ -184,8 +193,9 @@ export async function publishPerk(tx: Transaction, {
     if (idempotencyKey) await tx`insert into publication_receipts (key,slug,version) values (${idempotencyKey},${slug},${existing.version})`;
     return existing.version;
   }
-  const verified = verifiedAt ?? existing?.verified_at ?? null;
-  const verifiedBy = verifiedAt ? "human" : existing?.verified_by ?? null;
+  const completeEvidence = verificationEvidenceMissing(data).length === 0;
+  const verified = completeEvidence ? verifiedAt ?? existing?.verified_at ?? null : null;
+  const verifiedBy = completeEvidence ? verifiedAt ? "human" : existing?.verified_by ?? null : null;
   const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at
     : new Date(Date.now() + checkInterval(data, 0, existing ? existing.confirms + existing.reports : 0))) : null;
   const officialKey = normalizeUrl(data.officialUrl);

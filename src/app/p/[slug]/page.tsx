@@ -58,7 +58,7 @@ export default async function Detail({ params, searchParams }: Props) {
     availability: closedStatus(status) ? "https://schema.org/Discontinued"
       : status === "upcoming" ? "https://schema.org/PreOrder"
         : ["paused", "suspect"].includes(status) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
-    ...(data.deadline && data.evidence.some((item) => item.field === "deadline") ? { validThrough: data.deadline } : {}),
+    ...(data.deadline && data.evidence.some((item) => item.field === "deadline" && item.snapshot) ? { validThrough: data.deadline } : {}),
   };
   const messages = { saved: "已收到反馈。", limited: "同一条福利每 24 小时可反馈一次。", reason: "请为失效或变更选择原因。" };
   return <Localized><div className="wrap content-page detail-page">
@@ -104,7 +104,8 @@ export default async function Detail({ params, searchParams }: Props) {
         </section>
          {content.steps.length > 0 && <section className="panel"><h2>领取步骤</h2><ol>{content.steps.map((step, i) => <li translate="no" key={i}>{step}</li>)}</ol></section>}
         <section className="panel"><h2>原文证据</h2>
-          {data.evidence.map((item, i) => <blockquote key={i}><p>{item.quote}</p><a href={item.url} target="_blank" rel="noopener noreferrer">{evidenceLabels[item.field]} · {new URL(item.url).hostname} <ArrowUpRight size={13} aria-hidden/></a></blockquote>)}
+          {data.evidence.map((item, i) => <blockquote key={i}><p>{item.quote}</p><a href={item.url} target="_blank" rel="noopener noreferrer">{evidenceLabels[item.field]} · {new URL(item.url).hostname} <ArrowUpRight size={13} aria-hidden/></a>
+            <small>{item.snapshot ? "已关联官方快照" : "快照证据待补充"}</small></blockquote>)}
         </section>
         <section className="panel" id="correction"><h2>提交内容更正</h2>
           <p>指出需要修正的字段并提供官方来源。建议会进入审核队列，不会直接修改已发布内容。</p>

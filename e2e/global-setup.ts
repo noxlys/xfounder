@@ -49,6 +49,11 @@ export default async function globalSetup() {
     const fallbackData = { ...data, title: "中文原文回退测试", officialUrl: fallbackUrl, applyUrl: fallbackUrl,
       evidence: data.evidence.map((evidence) => ({ ...evidence, url: fallbackUrl, snapshot: fallbackSnapshot.id })) };
     await publishPerk(tx, { slug: "e2e-translation-fallback", data: fallbackData, status: "active", reason: "E2E translation fallback", actor: "reviewer", verifiedAt: new Date() });
+    const unverifiedUrl = "https://fixtures.invalid/benefits/e2e-unverified";
+    const unverified = { ...data, title: "Unverified evidence fixture", officialUrl: unverifiedUrl, applyUrl: unverifiedUrl,
+      evidence: data.evidence.map(({ snapshot: _snapshot, ...evidence }) => ({ ...evidence, url: unverifiedUrl })) };
+    await publishPerk(tx, { slug: "e2e-unverified", data: unverified, status: "active", reason: "E2E missing evidence", actor: "seed" });
+    await tx`update perks set verified_at=now(),verified_by='human' where slug='e2e-unverified'`;
     await tx`insert into perk_translations(slug,locale,title,summary,eligibility,steps,source_hash,state,reviewed_by)
       values ('e2e-translation-fallback','en','Stale translation','Stale translated summary',null,'[]',${"0".repeat(64)},'machine',null)`;
     await tx`insert into proposals (slug,key,reason,patch,confidence,base_version,snapshot_id)

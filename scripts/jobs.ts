@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import ical from "node-ical";
 import { sql, type Transaction } from "../src/lib/db";
-import { checkInterval, digestPerks, listPerks, publishPerk, readFilters } from "../src/lib/catalog";
+import { checkInterval, digestPerks, getPerk, listPerks, publishPerk, readFilters } from "../src/lib/catalog";
 import {
   availableStatus, closedStatus, day, effectiveStatus, includesQuote, normalizeText, normalizeUrl,
   publicUrl, type Perk, type PerkData,
@@ -524,7 +524,7 @@ export async function deliverChannelNotifications(fetcher: typeof fetch = fetch)
       const secret = decryptChannelSecret(delivery.secret_ciphertext);
       await sendChannelMessage(delivery.provider, secret, { title: delivery.data.title,
         deadline: delivery.data.deadline ?? delivery.data.endsAt ?? null,
-        verifiedAt: (await sql<{ verified_at: Date | null }[]>`select verified_at from perks where slug=${delivery.slug}`)[0]?.verified_at?.toISOString().slice(0, 10) ?? null,
+        verifiedAt: (await getPerk(delivery.slug))?.verified_at?.toISOString().slice(0, 10) ?? null,
         url: `${siteUrl()}/p/${encodeURIComponent(delivery.slug)}` }, fetcher);
       await sql`update channel_deliveries set state='sent',sent_at=now(),lease_until=null,last_error=null where id=${id}`;
     } catch (error) {

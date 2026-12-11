@@ -1,4 +1,5 @@
 import nextEnv from "@next/env";
+import { verificationEvidenceMissing } from "../src/lib/model";
 
 nextEnv.loadEnvConfig(process.cwd());
 const [{ listPerks }, { sql }, { audiences, kinds }] = await Promise.all([
@@ -20,9 +21,8 @@ try {
     return remaining >= 0 && remaining <= 7 * day;
   });
   const stale = perks.filter((perk) => !perk.verified_at || now - perk.verified_at.getTime() > 30 * day);
-  const evidenceGaps = perks.filter((perk) => ["value", "eligibility", "deadline", "opensAt", "startsAt", "endsAt"]
-    .some((field) => perk.data[field as keyof typeof perk.data] != null
-      && !perk.data.evidence.some((item) => item.field === field && item.snapshot)));
+  const evidenceGaps = perks.map((perk) => ({ perk,
+    fields: verificationEvidenceMissing(perk.data) })).filter(({ fields }) => fields.length);
   const report = {
     generatedAt: new Date().toISOString(),
     total: perks.length,
@@ -37,7 +37,7 @@ try {
         deadline: perk.data.deadline ?? perk.data.endsAt })),
       staleVerificationOverThirtyDays: stale.map((perk) => ({ slug: perk.slug, title: perk.data.title,
         verifiedAt: perk.verified_at?.toISOString() ?? null })),
-      keyFieldsMissingSnapshotEvidence: evidenceGaps.map((perk) => ({ slug: perk.slug, title: perk.data.title })),
+      keyFieldsMissingSnapshotEvidence: evidenceGaps.map(({ perk, fields }) => ({ slug: perk.slug, title: perk.data.title, fields })),
     },
   };
 
@@ -57,7 +57,8 @@ try {
       `- 未核验：${missingVerification.length} 条`,
       `- 7 天内截止：${dueSoon.length} 条`,
       `- 超过 30 天未核验：${stale.length} 条`, "",
-      `- 关键字段缺少快照证据：${evidenceGaps.length} 条`, "",
+      `- 官方来源或关键字段缺少快照证据：${evidenceGaps.length} 条`, "",
+      ...evidenceGaps.map(({ perk, fields }) => `  - ${perk.data.title} (${perk.slug}): ${fields.join(", ")}`), "",
     ];
     console.log(lines.join("\n"));
   }
