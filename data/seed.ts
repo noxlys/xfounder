@@ -9,9 +9,9 @@ export type Seed = {
   audience: PerkData["audiences"][number]; tags: string[]; aliases?: string[];
   status?: Status; reason?: string; quotes: Partial<Record<PerkData["evidence"][number]["field"], string>>;
   startsAt?: string; endsAt?: string; mode?: PerkData["mode"]; city?: string; region?: PerkData["region"];
+  reviewedAt?: string;
 };
 
-export const reviewedAt = new Date("2026-12-09T02:30:00Z");
 const baseSeeds: Seed[] = [
   {
     slug: "github-student-developer-pack", title: "GitHub Student Developer Pack", vendor: "GitHub",

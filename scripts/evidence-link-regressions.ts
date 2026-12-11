@@ -9,6 +9,7 @@ import nextEnv from "@next/env";
 import postgres from "postgres";
 import { restoreSnapshotArchive } from "../src/lib/snapshot-archive";
 import { verificationEvidenceMissing } from "../src/lib/model";
+import { catalogQuality } from "../src/lib/catalog-quality";
 
 const data = {
   title: "Fixture", vendor: "Example", kind: "free_tier", summary: "Fixture benefit", value: "10 credits",
@@ -58,22 +59,58 @@ try {
   const before = (await scoped`select count(*)::int as count from snapshots`)[0]!.count;
   await scoped.begin((tx) => restoreSnapshotArchive(tx, archive));
   assert.equal((await scoped`select count(*)::int as count from snapshots`)[0]!.count, before);
-  const { seeds, seedData, reviewedAt } = await import("../data/seed");
+  const { seeds, seedData } = await import("../data/seed");
   const { publishPerk, getPerk } = await import("../src/lib/catalog");
   const restored = await scoped<{ id: number; url: string; body: string }[]>`select id,url,body from snapshots order by created_at desc,id desc`;
   let completed = 0;
+  let humanReviewed = 0;
   for (const seed of seeds) {
     const linked = linkSnapshotEvidence(seedData(seed), restored);
     const verified = !verificationEvidenceMissing(linked.data).length;
+    const reviewed = verified && Boolean(seed.reviewedAt);
     await scoped.begin((tx) => publishPerk(tx, { slug: seed.slug, data: linked.data,
-      status: seed.status ?? "active", actor: "seed", reason: "Isolated archive restoration", ...(verified ? { verifiedAt: reviewedAt } : {}) }));
+      status: seed.status ?? "active", actor: "seed", reason: "Isolated archive restoration",
+      ...(reviewed ? { verifiedAt: new Date(seed.reviewedAt!) } : {}) }));
     const saved = await getPerk(seed.slug);
-    assert.equal(Boolean(saved?.verified_at), verified);
+    assert.equal(Boolean(saved?.verified_at), reviewed);
     if (verified) completed++;
+    if (reviewed) humanReviewed++;
   }
   await assert.rejects(scoped.begin((tx) => publishPerk(tx, { slug: "reject-unproved", data,
     status: "active", actor: "reviewer", reason: "Missing evidence", verifiedAt: new Date() })), /evidence:missing/);
-  console.log(`PASS archive restoration: checksums, duplicate import, remapped IDs, ${completed}/${seeds.length} seeds with complete source evidence, and publication guard`);
+  const { attachEvidenceVerification } = await import("../src/lib/catalog");
+  const quality = catalogQuality(await attachEvidenceVerification(await scoped<Perk[]>`select * from perks`));
+  assert.equal(quality.total, seeds.length);
+  assert.equal(quality.verified, humanReviewed);
+  assert.equal(quality.ready, false);
+  assert.equal(catalogQuality([...await scoped<Perk[]>`select * from perks`, ...await scoped<Perk[]>`select * from perks`]).total, seeds.length,
+    "duplicate records must not inflate the unique 300-benefit target");
+  assert.deepEqual(quality.coverage.find((group) => group.key === "free_tier"), {
+    key: "free_tier", label: "免费档", target: 80,
+    total: quality.coverage.find((group) => group.key === "free_tier")!.total,
+    verified: quality.coverage.find((group) => group.key === "free_tier")!.verified,
+    remaining: Math.max(0, 80 - quality.coverage.find((group) => group.key === "free_tier")!.verified),
+  });
+  assert.deepEqual(quality.coverage.find((group) => group.key === "student"), {
+    key: "student", label: "学生", target: 30,
+    total: quality.coverage.find((group) => group.key === "student")!.total,
+    verified: quality.coverage.find((group) => group.key === "student")!.verified,
+    remaining: Math.max(0, 30 - quality.coverage.find((group) => group.key === "student")!.verified),
+  });
+  assert.deepEqual(quality.coverage.find((group) => group.key === "oss"), {
+    key: "oss", label: "开源维护者", target: 40,
+    total: quality.coverage.find((group) => group.key === "oss")!.total,
+    verified: quality.coverage.find((group) => group.key === "oss")!.verified,
+    remaining: Math.max(0, 40 - quality.coverage.find((group) => group.key === "oss")!.verified),
+  });
+  assert.deepEqual(quality.coverage.find((group) => group.key === "events"), {
+    key: "events", label: "活动", target: 30,
+    total: quality.coverage.find((group) => group.key === "events")!.total,
+    verified: quality.coverage.find((group) => group.key === "events")!.verified,
+    remaining: Math.max(0, 30 - quality.coverage.find((group) => group.key === "events")!.verified),
+  });
+  assert.ok(quality.gaps.every((gap) => gap.missingFields || gap.missingEvidence || gap.missingHumanReview || gap.stale));
+  console.log(`PASS archive restoration: checksums, duplicate import, remapped IDs, ${completed}/${seeds.length} evidence-complete seeds, ${humanReviewed} explicitly human-reviewed seeds, publication guard, PRD coverage targets, and quality gaps`);
 } finally {
   await scoped.end();
   await admin.unsafe(`drop schema if exists ${schema} cascade`);

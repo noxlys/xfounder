@@ -153,10 +153,11 @@ export const extraSeeds: Seed[] = [
   },
   {
     slug: "openrouter-free-models", title: "OpenRouter 免费模型", vendor: "OpenRouter", kind: "free_tier",
-    url: "https://openrouter.ai/models?max_price=0", audience: "everyone",
-    summary: "OpenRouter 聚合了多家提供商的免费模型变体，可用同一 API 调用，按 $0/M tokens 计费。",
-    value: "免费模型（Free）", tags: ["AI API", "LLM", "聚合"],
-    quotes: { official: "Models", value: "Muse Ember 1.1 (free)" },
+    url: "https://openrouter.ai/pricing", audience: "everyone", region: "global",
+    summary: "OpenRouter 免费方案提供 25 个以上免费模型和统一 API，每日最多 50 次请求。",
+    value: "25+ 个免费模型；每日最多 50 次请求", eligibility: "注册 OpenRouter 并使用 Free 方案；免费端点每日最多 50 次请求。",
+    tags: ["AI API", "LLM", "聚合"],
+    quotes: { official: "25+ free models", value: "Rate limits50 requests/day", eligibility: "Free 25+ free models" },
   },
   {
     slug: "deepgram-free-credit", title: "Deepgram $200 额度", vendor: "Deepgram", kind: "promo",

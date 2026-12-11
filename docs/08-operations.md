@@ -32,6 +32,8 @@ npm run db:setup
 
 `data/official-snapshots.json` 是被目录引用的真实正文归档，每份包含原抓取时间、URL 和 SHA-256。`db:setup` 会校验摘要、幂等恢复并按当前数据库 ID 重建证据关联；部署到既有库也可顺序运行 `catalog:snapshots:restore`、`catalog:evidence:link` 和 `catalog:report`。关联操作写入 `audit_log`，不会刷新人工核验时间。公开页面读取时会核对快照存在、URL 和原文引文，缺证据时取消已核验标记。审核台“来源核验”可逐条查看官方来源和具体缺失字段。
 
+运行 `npm run catalog:report` 可检查 #1 的验收口径。唯一福利目标为 300 条；OSS 40、学生 30、创业 Credits 40、AI API 80、免费档 80、活动 30 是可重叠分组，不可求和代替独立总量。通过项还须同时有官方来源、资格、价值、对应快照和 30 天内人工审核记录。`npm run catalog:quality:check` 对未达标返回非零退出码，适合作为发布门禁；自动检查只能确认数据库有人工审核记录，不能替代实际人工判断。
+
 `perk_versions` 采用只追加记录。新增、修改、失效与恢复都通过 `publishPerk()` 和当前福利写入同一事务；数据库触发器拒绝 UPDATE/DELETE。恢复演练应使用新建的一次性库，不要试图清空现有历史表。`npm run history:check` 使用本机 Postgres 的随机临时 schema，验证完整状态链、快照关联及防修改保护。
 
 端到端回归运行 `npm run e2e:check`（首次运行需 `npx playwright install chromium`）。Playwright 只接受 `localhost`、`127.0.0.1` 或 `::1` 上的 PostgreSQL；每次运行创建随机 schema，载入合成福利与候选数据，通过连接级 `search_path` 隔离应用，并在结束时删除该 schema。测试先构建生产版本，再启动不可复用的独立服务；使用专用管理员密码和空邮件 API key，不向外发送通知。可以用 `TEST_DATABASE_URL` 指定本机测试实例。

@@ -13,5 +13,6 @@ test("legacy benefits without snapshots stay browsable, lose verification badges
   await page.goto("/admin?tab=evidence");
   await expect(page.getByRole("heading", { name: "官方来源核验清单" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Unverified evidence fixture", exact: true })).toBeVisible();
-  await expect(page.getByText("official, value, eligibility", { exact: true })).toBeVisible();
+  await expect(page.getByText(/证据 eligibility/)).toBeVisible();
+  await expect(page.getByText(/证据 official/)).toBeVisible();
 });

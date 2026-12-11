@@ -12,6 +12,7 @@
     "check": "tsc --noEmit",
     "db:setup": "tsx scripts/setup.ts",
     "catalog:report": "tsx scripts/catalog-report.ts",
+    "catalog:quality:check": "tsx scripts/catalog-report.ts --enforce",
     "catalog:evidence:link": "tsx scripts/link-snapshot-evidence.ts",
     "catalog:evidence:fetch": "tsx scripts/fetch-missing-evidence.ts",
     "catalog:evidence:check": "tsx scripts/evidence-link-regressions.ts",

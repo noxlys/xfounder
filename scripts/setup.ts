@@ -5,7 +5,7 @@ import nextEnv from "@next/env";
 nextEnv.loadEnvConfig(process.cwd());
 const { sql } = await import("../src/lib/db");
 const { publishPerk, searchText } = await import("../src/lib/catalog");
-const { reviewedAt, seedData, seeds } = await import("../data/seed");
+const { seedData, seeds } = await import("../data/seed");
 const { restoreSnapshotArchive } = await import("../src/lib/snapshot-archive");
 const { linkSnapshotEvidence } = await import("../src/lib/evidence-linking");
 const { verificationEvidenceMissing } = await import("../src/lib/model");
@@ -22,12 +22,20 @@ try {
       if (!exists) {
         await publishPerk(tx, { slug: seed.slug, data, status: seed.status ?? "active",
           reason: seed.reason ?? "首次收录，已核对官方资料", actor: "seed",
-          ...(verificationEvidenceMissing(data).length ? {} : { verifiedAt: reviewedAt }) });
+          ...(verificationEvidenceMissing(data).length || !seed.reviewedAt ? {} : { verifiedAt: new Date(seed.reviewedAt) }) });
       } else {
         // 标签属于展示与检索元数据，随种子升级同步，不覆盖人工审核过的其他字段。
         const merged = linkSnapshotEvidence({ ...exists.data, tags: data.tags }, snapshots).data;
         await tx`update perks set data = ${tx.json(merged)}, search_text = ${searchText(merged)}
           where slug = ${seed.slug}`;
+      }
+      if (!seed.reviewedAt) {
+        // Older setup versions stamped seed evidence as human reviewed. Clear that
+        // metadata when the current published version was still authored by seed.
+        await tx`update perks p set verified_at = null, verified_by = null
+          where p.slug = ${seed.slug} and p.verified_by = 'human'
+            and exists (select 1 from perk_versions v where v.slug = p.slug
+              and v.version = p.version and v.actor = 'seed')`;
       }
     }
     const officialSources = seeds.map((seed) => ({
