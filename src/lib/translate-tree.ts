@@ -29,6 +29,10 @@ export function englishText(value: string) {
 }
 
 const dictionary: Record<string, string> = {
+  "已关联官方快照": "Official snapshot linked", "快照证据待补充": "Snapshot evidence pending",
+  "来源核验": "Source verification", "官方来源核验清单": "Official source verification checklist",
+  "官方来源、价值、资格及适用日期必须关联可核验的正文快照；缺少证据的条目不会显示已核验。": "Official sources, value, eligibility, and applicable dates require verifiable source snapshots. Benefits with missing evidence are not marked verified.",
+  "所有条目的关键字段均已有快照证据。": "All benefits have snapshot evidence for their key fields.", "缺少字段：": "Missing fields: ",
   "xFounder · 开发者福利雷达": "xFounder · Developer Benefits Radar",
   "跳到内容": "Skip to content", "主导航": "Main navigation", "福利库": "Benefits", "活动": "Events",
   "福利厂商": "Vendors", "合集": "Collections", "变更记录": "Changelog", "全站搜索": "Search",

@@ -6,20 +6,26 @@ nextEnv.loadEnvConfig(process.cwd());
 const { sql } = await import("../src/lib/db");
 const { publishPerk, searchText } = await import("../src/lib/catalog");
 const { reviewedAt, seedData, seeds } = await import("../data/seed");
+const { restoreSnapshotArchive } = await import("../src/lib/snapshot-archive");
+const { linkSnapshotEvidence } = await import("../src/lib/evidence-linking");
+const { verificationEvidenceMissing } = await import("../src/lib/model");
 
 try {
   await sql.unsafe(await readFile("data/schema.sql", "utf8"));
   await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(892661)`;
+    await restoreSnapshotArchive(tx, JSON.parse(await readFile("data/official-snapshots.json", "utf8")));
+    const snapshots = await tx<{ id: number; url: string; body: string }[]>`select id,url,body from snapshots order by created_at desc,id desc`;
     for (const seed of seeds) {
-      const data = seedData(seed);
+      const data = linkSnapshotEvidence(seedData(seed), snapshots).data;
       const [exists] = await tx<{ data: PerkData }[]>`select data from perks where slug = ${seed.slug}`;
       if (!exists) {
         await publishPerk(tx, { slug: seed.slug, data, status: seed.status ?? "active",
-          reason: seed.reason ?? "首次收录，已核对官方资料", actor: "seed", verifiedAt: reviewedAt });
+          reason: seed.reason ?? "首次收录，已核对官方资料", actor: "seed",
+          ...(verificationEvidenceMissing(data).length ? {} : { verifiedAt: reviewedAt }) });
       } else {
         // 标签属于展示与检索元数据，随种子升级同步，不覆盖人工审核过的其他字段。
-        const merged = { ...exists.data, tags: data.tags };
+        const merged = linkSnapshotEvidence({ ...exists.data, tags: data.tags }, snapshots).data;
         await tx`update perks set data = ${tx.json(merged)}, search_text = ${searchText(merged)}
           where slug = ${seed.slug}`;
       }

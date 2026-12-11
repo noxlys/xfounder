@@ -2,12 +2,12 @@ import { Localized } from "@/components/localized";
 import Link from "next/link";
 import { adminEnabled, isAdmin } from "@/lib/identity";
 import { sql } from "@/lib/db";
-import { displayKinds, displayStatuses, sourceTypes, type Perk } from "@/lib/model";
+import { displayKinds, displayStatuses, sourceTypes, verificationEvidenceMissing, type Perk } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
 import { adminLogin, adminLogout, deleteCollection, disableSource, generateEnglishTranslation, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveEnglishTranslation, saveSource } from "./actions";
 import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
-import { attachEnglishTranslations } from "@/lib/catalog";
+import { attachEnglishTranslations, attachEvidenceVerification } from "@/lib/catalog";
 import { currentEnglishTranslation, translationSourceHash } from "@/lib/translations";
 
 export const dynamic = "force-dynamic";
@@ -79,7 +79,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {notice && <p role="alert">{notice}</p>}<button className="button primary">进入审核台</button></form> :
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div></Localized>;
 
-  const active = ["proposals", "sources", "collections", "translations", "audit", "errors"].includes(tab ?? "") ? tab : "candidates";
+  const active = ["proposals", "sources", "collections", "translations", "evidence", "audit", "errors"].includes(tab ?? "") ? tab : "candidates";
   const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend, errors, translationPerks] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
@@ -114,14 +114,23 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sql<Perk[]>`select * from perks where status<>'archived' order by data->>'title'`,
   ]);
   const translatedPerks = await attachEnglishTranslations(translationPerks);
+  const evidencePerks = await attachEvidenceVerification(translationPerks);
+  const evidenceGaps = evidencePerks.filter((perk) => verificationEvidenceMissing(perk.data).length);
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <Localized><div className="wrap content-page">
     <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["translations", "英文翻译", translatedPerks.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
+      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["translations", "英文翻译", translatedPerks.length], ["evidence", "来源核验", evidenceGaps.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
+    {active === "evidence" && <section className="panel"><h2>官方来源核验清单</h2>
+      <p>官方来源、价值、资格及适用日期必须关联可核验的正文快照；缺少证据的条目不会显示已核验。</p>
+      {!evidenceGaps.length && <Empty>所有条目的关键字段均已有快照证据。</Empty>}
+      {evidenceGaps.map((perk) => <div key={perk.slug}><h3><Link href={`/p/${perk.slug}`}><span translate="no">{perk.data.title}</span></Link></h3>
+        <p>缺少字段：<span translate="no">{verificationEvidenceMissing(perk.data).join(", ")}</span></p>
+        <a href={perk.data.officialUrl} target="_blank" rel="noopener noreferrer">查看官方资料</a></div>)}
+    </section>}
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
       {candidates.map((c) => {
