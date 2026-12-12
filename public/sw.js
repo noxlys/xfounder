@@ -1,4 +1,4 @@
-const CACHE = "xfounder-shell-v1";
+const CACHE = "xfounder-shell-v2";
 const OFFLINE_PAGE = "/offline.html";
 
 self.addEventListener("install", (event) => {

@@ -10,6 +10,7 @@ import { clientRateKey, getIdentity, hash, signedToken, siteUrl } from "@/lib/id
 import { normalizeUrl, publicUrl } from "@/lib/model";
 import { recordSignal } from "@/lib/workflow";
 import { queryString, readFilters } from "@/lib/catalog";
+import { benefitHref } from "@/lib/benefit-navigation";
 import { sendMail } from "@/lib/mail";
 import { channelProviders, decryptChannelSecret, encryptChannelSecret, sendChannelMessage, validateChannelSecret,
   type ChannelProvider } from "@/lib/channels";
@@ -39,33 +40,34 @@ export async function submitPerk(form: FormData) {
   redirect(`/submit?id=${entry.id}`);
 }
 
-export async function feedback(slug: string, form: FormData) {
+export async function feedback(slug: string, from: string | undefined, form: FormData) {
   const type = String(form.get("type") ?? "");
   const reason = String(form.get("reason") ?? "");
-  const href = `/p/${encodeURIComponent(slug)}`;
+  const resultUrl = (feedback: string) => benefitHref(slug, from, { feedback }) + "#feedback";
   const reasons = ["closed", "terms", "region", "link", "other"];
   if (!["works", "broken", "changed"].includes(type) || (type !== "works" && !reasons.includes(reason))) {
-    redirect(`${href}?feedback=reason#feedback`);
+    redirect(resultUrl("reason"));
   }
   const identity = (await getIdentity(true))!;
   const rateKey = await clientRateKey("feedback", identity.key);
-  if (!await rateLimit(rateKey, 12, 3600)) redirect(`${href}?feedback=limited#feedback`);
+  if (!await rateLimit(rateKey, 12, 3600)) redirect(resultUrl("limited"));
   const feedbackIdentity = identity.signedIn ? identity.key : rateKey;
   const result = await recordSignal(slug, feedbackIdentity, type, type === "works" ? null : reason, identity.signedIn);
-  revalidatePath(href);
-  redirect(`${href}?feedback=${result}#feedback`);
+  revalidatePath(benefitHref(slug));
+  redirect(resultUrl(result));
 }
 
-export async function correctPerk(slug: string, form: FormData) {
+export async function correctPerk(slug: string, from: string | undefined, form: FormData) {
+  const resultUrl = (correction: string) => benefitHref(slug, from, { correction }) + "#correction";
   const field = String(form.get("field") ?? "");
   const value = String(form.get("value") ?? "").trim().slice(0, 1000);
   const source = publicUrl.safeParse(String(form.get("source") ?? "").trim());
   if (!/^[a-zA-Z][a-zA-Z0-9]{0,39}$/.test(field) || !value || !source.success || form.get("address")) {
-    redirect(`/p/${encodeURIComponent(slug)}?correction=invalid#correction`);
+    redirect(resultUrl("invalid"));
   }
   const viewer = (await getIdentity(true))!;
   if (!await rateLimit(await clientRateKey("correction", viewer.key), 5, 3600)) {
-    redirect(`/p/${encodeURIComponent(slug)}?correction=limited#correction`);
+    redirect(resultUrl("limited"));
   }
   const [perk] = await sql<{ data: { title: string; officialUrl: string } }[]>`select data from perks where slug=${slug}`;
   if (!perk) redirect("/perks");
@@ -73,10 +75,10 @@ export async function correctPerk(slug: string, form: FormData) {
   await sql`insert into candidates (item_key,url,title,notes,match_slug)
     values (${key},${source.data},${perk.data.title},${`字段更正建议：${field} → ${value}`},${slug})`;
   revalidatePath("/admin");
-  redirect(`/p/${encodeURIComponent(slug)}?correction=sent#correction`);
+  redirect(resultUrl("sent"));
 }
 
-export async function bookmark(slug: string, mode: "toggle" | "claim" | "remind", returnTo: "detail" | "me") {
+export async function bookmark(slug: string, mode: "toggle" | "claim" | "remind") {
   const viewer = (await getIdentity(true))!;
   await sql.begin(async (tx) => {
     const [perk] = await tx`select slug from perks where slug=${slug} for update`;
@@ -94,7 +96,10 @@ export async function bookmark(slug: string, mode: "toggle" | "claim" | "remind"
   });
   revalidatePath("/me");
   revalidatePath(`/p/${slug}`);
-  redirect(returnTo === "me" ? "/me" : `/p/${encodeURIComponent(slug)}`);
+  if (mode === "toggle") {
+    revalidatePath("/");
+    revalidatePath("/perks");
+  }
 }
 
 export async function subscribe(form: FormData) {

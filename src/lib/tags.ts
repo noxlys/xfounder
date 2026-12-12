@@ -215,5 +215,5 @@ export const featuredTags = [
   "oss", "student", "startup", "free-tier", "credits", "ai", "cloud", "database", "devtool", "china",
 ] as const;
 
-export const tagName = (tag: string) => tagLabels[tag] ?? tag;
+export const tagName = (tag: string) => Object.hasOwn(tagLabels, tag) ? tagLabels[tag]! : tag;
 export const tagOptions = (tags: string[]) => [...new Set(tags)].sort((a, b) => tagName(a).localeCompare(tagName(b), "zh-CN"));
