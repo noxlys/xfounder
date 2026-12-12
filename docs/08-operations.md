@@ -24,13 +24,23 @@ npm run build
 npm run db:setup
 ```
 
-`db:setup` 会同步已维护的种子标签和补齐 schema，不会覆盖已审核福利的其他字段。数据库 schema 发生不兼容变更时，应先补充向前兼容迁移和回滚方案，再发布依赖新结构的应用版本。
+`db:setup` 会同步种子标签和补齐 schema。请在新版本开始写入前完成迁移。新增的 `perks.human_reviewed_at` 单独保存人工核验时间。自动巡检和社区反馈仍更新最近一次核验的时间和方式，不改人工时间。迁移保留既有人工标记的时间，旧版种子误写且没有明确审核时间的标记会移入 `audit_log`（`evidence.legacy-seed`），包括已从种子清单移除的旧条目。此前被巡检覆盖的人工时间无法从最近一次自动核验时间推断，需要重新复核。
+
+已有库的补录仅针对当前版本由种子发布、官方链接一致、未归档、未人工复核且没有待审提议的条目。脚本按条目和版本生成一次补录提议，保留公开内容，已驳回的同版本提议不会重复生成。安装新库会直接载入种子字段，仍需人工核对。
+
+### 逐条复核
+
+1. 打开 `/admin?tab=evidence`。资料齐全的条目排在前面。有“查看待审提议”时，先核对差异和原文，再决定接受或驳回。此链接可直接定位到默认列表前 30 条以外的提议。
+2. 对没有待审变更的完整条目，打开“查看官方资料”和“核对条款与原文”，逐项比较权益、资格、日期及快照引文。仅在条款仍准确时勾选并确认。确认会写入 `evidence.confirm` 审计记录，不生成新版本或变更通知。系统会重新检查条目、快照及待审状态，过期页面需重新核对。
+3. 运行 `npm run catalog:report -- --json`。其中 `acceptance.readyForReview` 统计字段与证据齐全但缺少近期人工核验的条目，`acceptance.verified` 统计已通过全部检查的条目。报告中的一般核验时效还包含巡检和社区确认。
 
 `npm run catalog:evidence:link` 可把福利字段引文关联到数据库中同一 URL 且正文确实包含原文的持久快照；命令只更新匹配字段的快照引用，不生成证据。关联后运行 `npm run catalog:report` 查看仍缺少关键字段快照的福利，并继续人工核对官方页面。
 
 `npm run catalog:evidence:fetch` 只抓取仍缺失证据的官方主机，遵守 robots.txt、公开地址检查、域名限速和正文大小限制，并将正文和 SHA-256 摘要写入 `snapshots`。重定向到规范 URL 后，`catalog:evidence:link` 仅在同一官方主机且快照正文逐字含有原引文时更新证据链接。先运行 `npm run catalog:evidence:check` 做隔离回归；无法访问或引文不匹配时不得人工伪造快照引用。
 
 `data/official-snapshots.json` 是被目录引用的真实正文归档，每份包含原抓取时间、URL 和 SHA-256。`db:setup` 会校验摘要、幂等恢复并按当前数据库 ID 重建证据关联；部署到既有库也可顺序运行 `catalog:snapshots:restore`、`catalog:evidence:link` 和 `catalog:report`。关联操作写入 `audit_log`，不会刷新人工核验时间。公开页面读取时会核对快照存在、URL 和原文引文，缺证据时取消已核验标记。审核台“来源核验”可逐条查看官方来源和具体缺失字段。
+
+运行 `npm run catalog:report` 可检查 #1 的验收口径。唯一福利目标为 300 条；OSS 40、学生 30、创业 Credits 40、AI API 80、免费档 80、活动 30 是可重叠分组，不可求和代替独立总量。通过项还须同时有官方来源、资格、价值、对应快照和 30 天内人工审核记录。`npm run catalog:quality:check` 对未达标返回非零退出码，适合作为发布门禁；自动检查只能确认数据库有人工审核记录，不能替代实际人工判断。
 
 `perk_versions` 采用只追加记录。新增、修改、失效与恢复都通过 `publishPerk()` 和当前福利写入同一事务；数据库触发器拒绝 UPDATE/DELETE。恢复演练应使用新建的一次性库，不要试图清空现有历史表。`npm run history:check` 使用本机 Postgres 的随机临时 schema，验证完整状态链、快照关联及防修改保护。
 

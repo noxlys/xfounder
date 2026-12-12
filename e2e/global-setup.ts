@@ -54,12 +54,37 @@ export default async function globalSetup() {
       evidence: data.evidence.map(({ snapshot: _snapshot, ...evidence }) => ({ ...evidence, url: unverifiedUrl })) };
     await publishPerk(tx, { slug: "e2e-unverified", data: unverified, status: "active", reason: "E2E missing evidence", actor: "seed" });
     await tx`update perks set verified_at=now(),verified_by='human' where slug='e2e-unverified'`;
+    const reviewUrl = "https://fixtures.invalid/benefits/e2e-review-ready";
+    const [reviewSnapshot] = await tx`insert into snapshots (url,hash,body)
+      values (${reviewUrl},'e2e-review-ready',${body}) returning id`;
+    await publishPerk(tx, { slug: "e2e-review-ready", status: "active", reason: "Pending human review", actor: "seed",
+      data: { ...data, title: "Review ready fixture", officialUrl: reviewUrl, applyUrl: reviewUrl,
+        evidence: data.evidence.map((item) => ({ ...item, url: reviewUrl, snapshot: reviewSnapshot.id })) } });
+    const upgradeUrl = "https://fixtures.invalid/benefits/e2e-seed-upgrade";
+    const [upgrade] = await tx`insert into snapshots (url,hash,body)
+      values (${upgradeUrl},'e2e-seed-upgrade',${body}) returning id`;
+    const evidence = data.evidence.map((item) => ({ ...item, url: upgradeUrl, snapshot: upgrade.id }));
+    await publishPerk(tx, { slug: "e2e-seed-upgrade", status: "active", reason: "Legacy seed", actor: "seed",
+      data: { ...data, title: "Seed upgrade fixture", officialUrl: upgradeUrl, applyUrl: upgradeUrl, eligibility: null,
+        evidence: evidence.filter((item) => item.field !== "eligibility")
+          .map((item) => item.field === "official" ? { ...item, snapshot: undefined } : item) } });
+    await tx`insert into proposals (slug,key,reason,patch,base_version,snapshot_id)
+      values ('e2e-seed-upgrade','seed-fields:1','依据官方快照补充资格或权益',
+        ${tx.json({ eligibility: data.eligibility, evidence })},1,${upgrade.id})`;
     await tx`insert into perk_translations(slug,locale,title,summary,eligibility,steps,source_hash,state,reviewed_by)
       values ('e2e-translation-fallback','en','Stale translation','Stale translated summary',null,'[]',${"0".repeat(64)},'machine',null)`;
     await tx`insert into proposals (slug,key,reason,patch,confidence,base_version,snapshot_id)
       values ('e2e-fixture-benefit','e2e-field-proposal','Official page changed',
         ${tx.json({ value: "Isolated proposal value", vendor: "Updated fixture vendor",
           evidence: [{ field: "value", quote: seed.quotes.value, url: fixtureUrl, snapshot: snapshot.id }] })},0.8,1,${snapshot.id})`;
+    const localUrl = "https://fixtures.invalid/benefits/localized";
+    await publishPerk(tx, { slug: "中文福利", status: "active", actor: "seed", reason: "Unicode route",
+      data: { ...data, title: "中文福利", vendor: "示例云", officialUrl: localUrl, applyUrl: localUrl,
+        evidence: data.evidence.map(({ snapshot: _snapshot, ...item }) => ({ ...item, url: localUrl })) } });
+    await tx`insert into perk_collections (slug,title,description,items,published) values
+      ('fixture-picks','Fixture picks','Two published benefits',array['e2e-review-ready','missing-item','e2e-translation-fallback'],true),
+      ('中文合集','中文合集','中文专题',array['中文福利'],true),
+      ('unpublished-picks','Draft picks','Not for display',array['e2e-review-ready'],false)`;
     await tx`insert into signals (slug,identity,kind,reason,weight) values
       ('e2e-fixture-benefit','fixture-reporter-a','broken','terms',1),
       ('e2e-fixture-benefit','fixture-reporter-b','changed','link',0.3)`;

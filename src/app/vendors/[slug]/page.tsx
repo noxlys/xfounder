@@ -1,22 +1,23 @@
 import { Localized } from "@/components/localized";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PerkCard } from "@/components/ui";
-import { listPerks } from "@/lib/catalog";
+import { cache } from "react";
+import { ArrowLeft } from "lucide-react";
+import { PerkCard, VendorMark } from "@/components/ui";
+import { listPerks, routeSlug } from "@/lib/catalog";
 import { availableStatus, closedStatus } from "@/lib/model";
-import { vendorDirectory } from "@/lib/vendors";
+import { directoryQuery, vendorDirectory, type DirectoryQuery } from "@/lib/vendors";
 import { getLocale } from "@/lib/locale";
 
 export const dynamic = "force-dynamic";
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<DirectoryQuery> };
 
-async function findVendor(slug: string) {
+const findVendor = cache(async (slug: string) => {
   return vendorDirectory(await listPerks({ status: "all" })).find((vendor) => vendor.slug === slug) ?? null;
-}
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const vendor = await findVendor((await params).slug);
+  const vendor = await findVendor(routeSlug((await params).slug));
   const english = await getLocale() === "en";
   return vendor ? {
     title: english ? `${vendor.name} benefits` : `${vendor.name} 福利`,
@@ -25,17 +26,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   } : {};
 }
 
-export default async function VendorPage({ params }: Props) {
-  const vendor = await findVendor((await params).slug);
+export default async function VendorPage({ params, searchParams }: Props) {
+  const vendor = await findVendor(routeSlug((await params).slug));
   if (!vendor) notFound();
-  const current = vendor.perks.filter((perk) => availableStatus(perk.status) || perk.status === "upcoming");
-  const review = vendor.perks.filter((perk) => ["suspect", "paused"].includes(perk.status));
-  const expired = vendor.perks.filter((perk) => closedStatus(perk.status));
-  return <Localized><div className="wrap content-page"><div className="breadcrumb"><Link href="/vendors">福利厂商</Link><span>/</span>{vendor.name}</div>
-    <div className="page-heading"><div><h1>{vendor.name} 福利</h1>
-      <p>{current.length} 项可领取或即将开始 · {expired.length} 项已失效</p></div></div>
-    {current.length > 0 && <section className="catalog-section"><h2>可领取与即将开始</h2><div className="cards">{current.map((perk) => <PerkCard key={perk.slug} perk={perk}/>)}</div></section>}
-    {review.length > 0 && <section className="catalog-section"><h2>等待状态确认</h2><div className="cards">{review.map((perk) => <PerkCard key={perk.slug} perk={perk}/>)}</div></section>}
-    {expired.length > 0 && <section className="catalog-section"><h2>已失效</h2><div className="cards">{expired.map((perk) => <PerkCard key={perk.slug} perk={perk}/>)}</div></section>}
+  const query = directoryQuery(await searchParams);
+  const sections = [
+    { label: "可领取", items: vendor.perks.filter((perk) => availableStatus(perk.status)) },
+    { label: "即将开始", items: vendor.perks.filter((perk) => perk.status === "upcoming") },
+    { label: "等待状态确认", items: vendor.perks.filter((perk) => ["suspect", "paused"].includes(perk.status)) },
+    { label: "已失效", items: vendor.perks.filter((perk) => closedStatus(perk.status)) },
+  ];
+  return <Localized><div className="wrap content-page">
+    <div className="breadcrumb"><a className="return-link" href={`/vendors${query}#vendor-${vendor.slug}`}>
+      <ArrowLeft size={15} aria-hidden/>返回厂商目录</a></div>
+    <div className="directory-heading">
+      <VendorMark perk={vendor.perks[0]!} monogram/>
+      <div><h1 translate="no">{vendor.name}</h1><p>{`${vendor.perks.length} 项福利`}</p></div>
+    </div>
+    {sections.map(({ label, items }) => items.length > 0 && <section className="catalog-section" key={label}>
+      <h2>{label}<small>{items.length}</small></h2>
+      <div className="cards">{items.map((perk) => <PerkCard key={perk.slug} perk={perk} from={`/vendors/${vendor.slug}${query}`}/>)}</div>
+    </section>)}
   </div></Localized>;
 }

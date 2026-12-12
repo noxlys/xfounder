@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-for (const route of ["/perks", "/p/e2e-fixture-benefit"]) {
+for (const route of ["/", "/perks", "/perks?view=list", "/me", "/vendors", "/collections", "/p/e2e-fixture-benefit"]) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`mobile ${route} has no WCAG 2.1 A/AA violations (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });

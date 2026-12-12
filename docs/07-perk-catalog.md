@@ -1,19 +1,42 @@
-# 福利清单（121 条）
+# 福利清单（138 条）
 
-当前种子目录共 **121 条**。本文件保留前 120 条的人工整理清单，新增阿里云百炼条目在种子中维护；当前完整列表以 `npm run catalog:report -- --json` 和公开导出为准。每条都指向提供方的官方页面，并在种子数据里保存了待复核的原文引文（`data/seed.ts`、`data/seed-extra.ts`、`data/seed-extra2.ts`）。
+当前种子目录共 **138 条**。本文件保留前 120 条人工整理清单；后续新增项在种子文件中维护，完整列表以 `npm run catalog:report -- --json` 和公开导出为准。每条都指向提供方的官方页面，并在种子数据里保存原文引文（`data/seed.ts`、`data/seed-extra.ts`、`data/seed-extra2.ts`）。
 
-> 证据复核：2026-12-11。仓库归档 101 份实际抓取的官方正文，保留各自的抓取时间和 SHA-256，能够为 103 条种子重建完整关键字段证据；其余 18 条缺少证据，不显示已核验。引用匹配不能替代人工对额度、资格和日期语义的审核，领取前请以官方页面为准。
+> 2026-12-12 对仓库归档做了离线检查。119 份官方正文保留了抓取时间和 SHA-256。138 条种子中，113 条有资格、权益和对应快照，8 条有现存字段的证据但仍缺资格说明，17 条缺少关键引文的快照。以上均未预置人工审核时间。实际数据库以 `npm run catalog:report` 为准，领取前请核对官方页面。
 
 ## 分布
 
 | 类型 | 数量 | 说明 |
 |---|---:|---|
-| 免费档 `free_tier` | 76 | 云、数据库、AI API、开发工具的长期免费额度 |
-| 长期计划 `program` | 20 | OSS、学生、创业公司计划 |
+| 免费档 `free_tier` | 88 | 云、数据库、AI API、开发工具的长期免费额度 |
+| 长期计划 `program` | 22 | OSS、学生、创业公司计划 |
 | 限时福利 `promo` | 19 | 试用金、一次性额度 |
-| 开源资助 `grant` | 4 | 现金资助与带薪实习 |
-| 黑客松 `hackathon` | 1 | 已确认日期的线下黑客松 |
+| 开源资助 `grant` | 5 | 现金资助与带薪实习 |
+| 黑客松 `hackathon` | 3 | 已确认日期的线上与线下黑客松 |
 | Meetup `meetup` | 1 | 已确认日期的线上活动 |
+
+## 新增福利
+
+| 福利 | 提供方 | 免费额度或权益 | 资格 | 官方页面 |
+|---|---|---|---|---|
+| Cloudflare Workers AI | Cloudflare | 每日 10,000 Neurons | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| Cloudflare D1 | Cloudflare | 每日读取 500 万行、写入 10 万行 | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/d1/platform/pricing/) |
+| Cloudflare Workers KV | Cloudflare | 每日读取 100,000 次、写入 1,000 次，存储 1 GB | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/kv/platform/pricing/) |
+| Cloudflare Queues | Cloudflare | 每日 10,000 次标准操作 | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/queues/platform/pricing/) |
+| Durable Objects | Cloudflare | 每日 100,000 次请求、13,000 GB-s | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| Pages Functions | Cloudflare | 静态资源请求不限量免费；Functions 共用 Workers 限额 | Cloudflare Pages / Workers Free | [链接](https://developers.cloudflare.com/pages/functions/pricing/) |
+| Turnstile | Cloudflare | 最多 20 个组件，挑战次数不限 | 个人网站、中小企业及多数生产应用 | [链接](https://developers.cloudflare.com/turnstile/plans/) |
+| Hyperdrive | Cloudflare | 每日 100,000 次数据库查询 | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/hyperdrive/platform/pricing/) |
+| Workflows | Cloudflare | 每日 100,000 次请求、3,000 个步骤 | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/workflows/reference/pricing/) |
+| Browser Run | Cloudflare | 每日 10 分钟浏览器运行时间 | Workers Free 计划账户 | [链接](https://developers.cloudflare.com/browser-run/pricing/) |
+| GitKraken Student | GitKraken | 计划免费 6 个月，每周 25,000 AI Token | GitHub Education 验证学生 | [链接](https://www.gitkraken.com/github-student-developer-pack-bundle) |
+| GitHub Pages | GitHub | 每个仓库最多一个免费静态网站 | GitHub Free 公开仓库 | [链接](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) |
+| GitHub Codespaces | GitHub | 每月 120 小时计算和 15 GB-month 存储 | GitHub 个人账户 | [链接](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) |
+| Neon Open Source Program | Neon | 六个月月度赞助；可选 Neon 与 AI Gateway Credits | OSI 许可证、持续活跃开发及 GitHub Sponsors | [链接](https://neon.com/programs/open-source) |
+| Ona for Open Source | Ona | 最高每月 $200 Credits | 活跃成熟开源项目的维护者或核心贡献者 | [链接](https://ona.com/open-source) |
+| OpenRouter 免费模型 API | OpenRouter | 25+ 免费模型，每日 50 次请求 | 注册免费方案 | [链接](https://openrouter.ai/pricing) |
+| Cloud9 × JetBrains Global Hackathon | JetBrains | $25,000 奖金；参赛者获两个月 JetBrains 工具权益 | 注册并提交参赛作品 | [链接](https://blog.jetbrains.com/blog/2026/11/17/sky-s-the-limit-the-cloud9-jetbrains-global-hackathon-is-back/) |
+| AWS Amplify Your Ideas | AWS | 类别冠军最高 $15,000 现金及 $5,000 AWS Credits | 原创应用，部署到 AWS Amplify 免费档并提交公开演示 | [链接](https://builder.aws.com/build/hackathons/f6996585-e410-3e91-911c-cffaf779e7ae/amplify-your-idea?tab=rules) |
 
 ## 免费档（39）
 

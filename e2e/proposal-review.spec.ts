@@ -25,8 +25,9 @@ test("proposal field decisions preserve field diffs, signal context, confidence,
   await expect(page.getByRole("status")).toContainText("保存成功");
   await expect(page.locator("details.review-card", { hasText: "Official page changed" })).toHaveCount(0);
   await page.goto("/admin?tab=audit");
-  await expect(page.getByText("proposal.field.accept")).toBeVisible();
-  await expect(page.getByText("proposal.field.dismiss")).toBeVisible();
+  const audit = page.getByRole("row").filter({ hasText: "perk: e2e-fixture-benefit" });
+  await expect(audit.getByText("proposal.field.accept")).toBeVisible();
+  await expect(audit.getByText("proposal.field.dismiss")).toBeVisible();
 
   await page.goto("/p/e2e-fixture-benefit");
   await expect(page.locator("main")).toContainText("Isolated proposal value");

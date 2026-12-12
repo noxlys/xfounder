@@ -1,11 +1,20 @@
+import { vendorLogo } from "@/lib/vendor-logo";
+import { cache } from "react";
+import Image from "next/image";
+import { bookmark } from "@/app/actions";
+import { CardBookmark } from "./card-bookmark";
+import { getIdentity } from "@/lib/identity";
+import { sql } from "@/lib/db";
+import { queryString, slugKey } from "@/lib/catalog";
+import { benefitHref } from "@/lib/benefit-navigation";
 import { Localized } from "@/components/localized";
 import Link from "next/link";
 import {
-  Activity, ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Cloud, Code2, Compass,
-  Database, Gift, GraduationCap, Radio, Rocket, Rss, Sparkles, TriangleAlert, X,
+  Activity, ArrowRight, CalendarDays, CircleCheck, Clock3, Cloud, Code2, Compass,
+  Database, Gift, Radio, Rss, Sparkles, TriangleAlert, X,
 } from "lucide-react";
 import {
-  availableStatus, closedStatus, day, displayAudiences, displayKinds, displayStatuses, type Perk, type Status,
+  availableStatus, closedStatus, day, displayAudiences, displayKinds, displayStatuses, type Filters, type Perk, type Status,
 } from "@/lib/model";
 import { tagName } from "@/lib/tags";
 import { getLocale } from "@/lib/locale";
@@ -33,35 +42,61 @@ export function StatusBadge({ status }: { status: Status }) {
   return <Localized><span className={`status ${status}`}><Icon size={13} aria-hidden />{displayStatuses[status]}</span></Localized>;
 }
 
-export function VendorMark({ perk }: { perk: Perk }) {
-  const kind = perk.data.kind;
-  const domain = new URL(perk.data.officialUrl).hostname;
-  const icon = domain.includes("github") ? Code2 : perk.data.tags.includes("database") ? Database
-    : perk.data.tags.includes("ai") ? Sparkles : perk.data.tags.includes("cloud") ? Cloud
-    : kind === "hackathon" || kind === "meetup" ? CalendarDays : Gift;
-  const Icon = icon;
-  const colors: Record<string, string> = { GitHub: "ink", Cloudflare: "orange", AWS: "amber", Docker: "blue",
-    Supabase: "green", Groq: "purple", Vercel: "ink", Microsoft: "blue" };
-  return <span className={`vendor-mark ${colors[perk.data.vendor] ?? "red"}`} aria-hidden><Icon size={20}/></span>;
+export function VendorMark({ perk, monogram = false }: { perk: Perk; monogram?: boolean }) {
+  const { vendor, kind, tags } = perk.data;
+  const logo = vendorLogo(vendor);
+  if (logo) return <span className="vendor-mark logo" aria-hidden>
+    <Image src={logo} width={42} height={42} alt="" unoptimized/>
+  </span>;
+  if (monogram) {
+    const palette = ["blue", "green", "orange", "purple", "red"];
+    const first = Array.from(vendor.trim())[0] ?? "?";
+    return <span className={`vendor-mark vendor-monogram ${palette[first.charCodeAt(0) % palette.length]}`} aria-hidden>{first.toUpperCase()}</span>;
+  }
+  const [Icon, tone] = tags.includes("database") ? [Database, "green"] as const
+    : tags.includes("ai") ? [Sparkles, "purple"] as const : tags.includes("cloud") ? [Cloud, "blue"] as const
+    : tags.includes("devtool") ? [Code2, "orange"] as const
+    : kind === "hackathon" || kind === "meetup" ? [CalendarDays, "orange"] as const : [Gift, "red"] as const;
+  return <span className={`vendor-mark ${tone}`} aria-hidden><Icon size={23}/></span>;
 }
 
-export async function PerkCard({ perk }: { perk: Perk }) {
-  const { data, status } = perk;
-  const content = localizedPerk(data, perk.translation, await getLocale());
-  return <Localized><article className={`perk-card ${closedStatus(status) ? "closed" : ""}`}>
-    <div className="card-head"><VendorMark perk={perk}/><StatusBadge status={status}/></div>
-    <div className="card-content">
-      <div className="card-meta"><Link href={`/vendors/${encodeURIComponent(data.vendor.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100))}`}><span translate="no">{data.vendor}</span></Link><span>·</span>{displayKinds[data.kind]}</div>
-      <h3><Link className="card-link" href={`/p/${perk.slug}`}><span translate="no">{content.title}</span><ArrowUpRight size={15} aria-hidden /></Link></h3>
+const savedPerks = cache(async () => {
+  const identity = await getIdentity();
+  if (!identity) return new Set<string>();
+  const rows = await sql<{ slug: string }[]>`select slug from bookmarks where identity=${identity.key}`;
+  return new Set(rows.map((row) => row.slug));
+});
+
+export async function PerkCard({ perk, from, filters }: { perk: Perk; from?: string; filters?: Filters }) {
+  const filterLink = (key: string, value: string) => "/perks" + queryString({ ...filters, [key]: value, page: undefined });
+  const { data, status, slug } = perk;
+  const [locale, saved] = await Promise.all([getLocale(), savedPerks()]);
+  const content = localizedPerk(data, perk.translation, locale);
+  const isSaved = saved.has(slug);
+  const action = locale === "en" ? (isSaved ? "Remove bookmark" : "Bookmark") : (isSaved ? "取消收藏" : "收藏");
+  return <Localized><article tabIndex={-1} id={`benefit-${slug}`} className={`perk-card ${closedStatus(status) ? "closed" : ""}`}>
+    <div className="card-head">
+      <Link className="card-vendor" href={`/vendors/${encodeURIComponent(slugKey(data.vendor))}`} aria-label={data.vendor}>
+        <VendorMark perk={perk}/>
+      </Link>
+      <h3><Link className="card-link" href={benefitHref(slug, from)}><span translate="no">{content.title}</span></Link></h3>
+      <form action={bookmark.bind(null, slug, "toggle")}>
+        <CardBookmark saved={isSaved} label={`${action} ${content.title}`}/>
+      </form>
+      <div className="card-tags">
+        <StatusBadge status={status}/>
+        <Link href={filterLink("kind", data.kind)}>{displayKinds[data.kind]}</Link>
+        {data.tags.filter((tag) => !["free-tier", "credits"].includes(tag) && tagName(tag) !== displayKinds[data.kind]).slice(0, 2).map((tag) =>
+          <Link key={tag} href={filterLink("tag", tag)}>{tagName(tag)}</Link>)}
+      </div>
+    </div>
+    <div className="card-copy">
       <p className="card-description" translate="no">{content.summary}</p>
       {content.translationState && <small className="translation-label">{content.translationState === "machine" ? "Machine translated" : "Reviewed translation"}</small>}
-      {data.value && <p className="perk-value" translate="no">{data.value}</p>}
-      <div className="card-tags">{data.tags.filter((tag) => !["free-tier", "credits"].includes(tag)).slice(0, 3).map((tag) =>
-        <Link key={tag} href={`/perks?tag=${encodeURIComponent(tag)}`}>{tagName(tag)}</Link>)}</div>
     </div>
     <div className="card-foot">
-      <span><CircleCheck size={13} aria-hidden /> {since(perk.verified_at)}</span>
-      <span>{displayAudiences[data.audiences[0]]}</span>
+      <span className="perk-value"><Gift size={16} aria-hidden/>{data.value != null ? <span translate="no">{data.value}</span> : <span>{data.valueUsd != null ? `USD ${data.valueUsd}` : displayAudiences[data.audiences[0]]}</span>}</span>
+      <small className="card-verified">{perk.verified_at && <CircleCheck size={13} aria-hidden/>}{since(perk.verified_at)}</small>
     </div>
   </article></Localized>;
 }
@@ -77,14 +112,6 @@ export function SectionHead({ title, href, link, icon }: { title: string; href?:
 export function Empty({ children }: { children: React.ReactNode }) {
   return <Localized><div className="empty"><Compass size={22} aria-hidden />{children}</div></Localized>;
 }
-
-export const quickFilters = [
-  { icon: Code2, label: "开源维护者", href: "/perks?aud=oss_maintainer" },
-  { icon: GraduationCap, label: "学生", href: "/perks?aud=student" },
-  { icon: Rocket, label: "创业团队", href: "/perks?aud=startup" },
-  { icon: Sparkles, label: "AI 额度", href: "/perks?tag=ai" },
-  { icon: CalendarDays, label: "找黑客松", href: "/events?kind=hackathon" },
-];
 
 export async function EventList({ events }: { events: Perk[] }) {
   const locale = await getLocale();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import postgres from "postgres";
+import type { Perk } from "../src/lib/model";
 import nextEnv from "@next/env";
 
 nextEnv.loadEnvConfig(process.cwd());
@@ -30,7 +31,7 @@ try {
     eligibility: source.eligibility, steps: source.steps, translationState: null });
   assert.equal(localizedPerk(source, { slug, ...translated, source_hash: staleHash, state: "reviewed", updated_at: new Date(), reviewed_by: "admin" }, "en").title, source.title);
   await storeEnglishTranslation({ slug, content: translated, sourceHash: hash, expectedUpdatedAt: null, state: "machine" });
-  let rows = await attachEnglishTranslations(await scoped`select * from perks where slug=${slug}`);
+  let rows = await attachEnglishTranslations(await scoped<Perk[]>`select * from perks where slug=${slug}`);
   assert.equal(localizedPerk(rows[0]!.data, rows[0]!.translation, "en").title, translated.title);
   assert.equal(localizedPerk(rows[0]!.data, rows[0]!.translation, "zh").title, source.title);
   assert.equal(rows[0]!.translation?.state, "machine");
@@ -38,7 +39,7 @@ try {
   await assert.rejects(storeEnglishTranslation({ slug, content: { ...translated, title: "Stale edit" }, sourceHash: hash,
     expectedUpdatedAt: null, state: "reviewed" }), /translation-stale/);
   await storeEnglishTranslation({ slug, content: translated, sourceHash: hash, expectedUpdatedAt: generatedAt, state: "reviewed" });
-  rows = await attachEnglishTranslations(await scoped`select * from perks where slug=${slug}`);
+  rows = await attachEnglishTranslations(await scoped<Perk[]>`select * from perks where slug=${slug}`);
   assert.equal(rows[0]!.translation?.state, "reviewed");
   await assert.rejects(storeEnglishTranslation({ slug, content: translated, sourceHash: hash,
     expectedUpdatedAt: rows[0]!.translation!.updated_at.toISOString(), state: "machine" }), /translation-reviewed-protected/);
@@ -58,7 +59,7 @@ try {
   await assert.rejects(translateEnglish(source, badFetcher), /translation_invalid_response/);
 
   await scoped`update perks set data=${scoped.json({ ...source, title: "Changed source title" })} where slug=${slug}`;
-  rows = await attachEnglishTranslations(await scoped`select * from perks where slug=${slug}`);
+  rows = await attachEnglishTranslations(await scoped<Perk[]>`select * from perks where slug=${slug}`);
   assert.equal(localizedPerk(rows[0]!.data, rows[0]!.translation, "en").title, "Changed source title");
   await assert.rejects(storeEnglishTranslation({ slug, content: translated, sourceHash: hash,
     expectedUpdatedAt: rows[0]!.translation!.updated_at.toISOString(), state: "reviewed" }), /translation-stale/);

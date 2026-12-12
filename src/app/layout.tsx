@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, Bookmark, Plus, Radio, Search } from "lucide-react";
+import { ArrowUpRight, Bookmark, Plus, Radio } from "lucide-react";
+import { MainNav } from "@/components/main-nav";
 import { siteUrl } from "@/lib/identity";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
 import { LanguagePreference, LocaleProvider } from "@/components/language-preference";
 import { Localized } from "@/components/localized";
 import { getLocale } from "@/lib/locale";
 import "./globals.css";
+import "./directory.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
@@ -28,15 +30,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <RegisterServiceWorker />
     <a className="skip-link" href="#main">跳到内容</a>
     <header className="topbar"><div className="wrap top-inner">
-      <Link className="brand" href="/"><span className="brand-icon" aria-hidden>✕</span>xFounder</Link>
-      <nav aria-label="主导航">
-        <Link href="/perks">福利库</Link><Link href="/events">活动</Link><Link href="/vendors">厂商</Link><Link href="/collections">合集</Link><Link href="/changelog">变更记录</Link>
-      </nav>
-      <form className="nav-search" action="/perks"><Search size={15} aria-hidden/><input aria-label="全站搜索" name="q" placeholder="搜索福利"/></form>
+      <Link className="brand" href="/"><span className="brand-icon" aria-hidden/>xFounder</Link>
+      <MainNav />
       <div className="nav-actions">
         <LanguagePreference locale={locale}/>
-        <Link title="我的收藏" aria-label="我的收藏" className="button icon-button" href="/me"><Bookmark size={17} aria-hidden/></Link>
-        <Link className="button primary" href="/submit"><Plus size={16} aria-hidden/>提交福利</Link>
+        <Link title="我的收藏" aria-label="我的收藏" className="button icon-button" href="/me"><Bookmark size={19} aria-hidden/></Link>
+        <Link className="button primary" href="/submit" aria-label="提交福利">
+          <Plus size={16} aria-hidden/>{locale === "en" ? <span>Submit<span className="submit-suffix"> a benefit</span></span> : "提交福利"}
+        </Link>
       </div>
     </div></header>
     <main id="main">{children}</main>
