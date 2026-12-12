@@ -64,7 +64,7 @@ export async function attachEvidenceVerification(perks: Perk[]) {
   return perks.map((perk) => verifiedEvidence(perk, snapshots));
 }
 
-export async function attachEnglishTranslations(perks: Perk[]) {
+export async function attachEnglishTranslations<T extends Perk>(perks: T[]) {
   if (!perks.length) return perks;
   const slugs = [...new Set(perks.map((perk) => perk.slug))];
   const rows = await sql<EnglishTranslation[]>`select slug,title,summary,eligibility,steps,source_hash,state,updated_at,reviewed_by
@@ -83,6 +83,12 @@ export function matchesFilters(perk: Perk, filters: Filters) {
     && (!min || (data.valueUsd != null && data.valueUsd >= Number(min)))
     && (!max || (data.valueUsd != null && data.valueUsd <= Number(max)))
     && (filters.status === "all" ? status !== "archived" : filters.status ? status === filters.status : !closedStatus(status));
+}
+
+export async function catalogTags() {
+  const rows = await sql<{ tag: string }[]>`select distinct jsonb_array_elements_text(data->'tags') as tag
+    from perks where status <> 'archived'`;
+  return rows.map(({ tag }) => tag);
 }
 
 export async function listPerks(filters: Filters = {}, events = false) {
@@ -157,6 +163,16 @@ export function checkInterval(data: PerkData, stable = 0, signals = 0) {
   const untilDeadline = deadline ? Math.max(day, Date.parse(deadline) - Date.now()) : Infinity;
   return Math.min(max, adaptive, untilDeadline / day) * day;
 }
+// Dynamic route segments can arrive percent-encoded, while stored slugs use Unicode.
+export function routeSlug(segment: string) {
+  try {
+    const decoded = decodeURIComponent(segment);
+    return /^[\p{L}\p{N}-]+$/u.test(decoded) ? decoded : segment;
+  } catch {
+    return segment;
+  }
+}
+
 export const slugKey = (input: string) => input.normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 100);
 
@@ -196,19 +212,20 @@ export async function publishPerk(tx: Transaction, {
   const completeEvidence = verificationEvidenceMissing(data).length === 0;
   const verified = completeEvidence ? verifiedAt ?? existing?.verified_at ?? null : null;
   const verifiedBy = completeEvidence ? verifiedAt ? "human" : existing?.verified_by ?? null : null;
+  const humanReviewedAt = completeEvidence ? verifiedAt ?? existing?.human_reviewed_at ?? null : null;
   const due = !closedStatus(next) ? (existing && !verifiedAt ? existing.next_check_at
     : new Date(Date.now() + checkInterval(data, 0, existing ? existing.confirms + existing.reports : 0))) : null;
   const officialKey = normalizeUrl(data.officialUrl);
   const baseline = existing && existing.official_key === officialKey ? existing.snapshot_id : null;
   await tx`
     insert into perks (slug, data, official_key, search_text, status, reason, version, verified_at,
-      verified_by, next_check_at, snapshot_id)
+      verified_by, human_reviewed_at, next_check_at, snapshot_id)
     values (${slug}, ${tx.json(data)}, ${officialKey}, ${searchText(data)}, ${next},
-      ${reason}, ${version}, ${verified}, ${verifiedBy}, ${due}, ${baseline})
+      ${reason}, ${version}, ${verified}, ${verifiedBy}, ${humanReviewedAt}, ${due}, ${baseline})
     on conflict (slug) do update set data=excluded.data, official_key=excluded.official_key,
       search_text=excluded.search_text, status=excluded.status, reason=excluded.reason,
       version=excluded.version, updated_at=now(), verified_at=excluded.verified_at,
-      verified_by=excluded.verified_by, next_check_at=excluded.next_check_at,
+      verified_by=excluded.verified_by, human_reviewed_at=excluded.human_reviewed_at, next_check_at=excluded.next_check_at,
       snapshot_id=excluded.snapshot_id
   `;
   await tx`

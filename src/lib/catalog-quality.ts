@@ -12,30 +12,36 @@ export const coverageTargets = [
   { key: "events", label: "活动", target: 30, matches: (perk: Perk) => eventKind(perk.data.kind) },
 ] as const;
 
-export function catalogQuality(perks: Perk[], now = Date.now()) {
-  const unique = [...new Map(perks.filter((perk) => perk.status !== "archived").map((perk) => [perk.slug, perk])).values()];
-  const fieldsMissing = (perk: Perk) => [
+export function catalogGap(perk: Perk, now = Date.now()) {
+  const missingFields = [
     ...(!perk.data.officialUrl ? ["officialUrl"] : []),
     ...(!perk.data.eligibility?.trim() ? ["eligibility"] : []),
     ...(!perk.data.value?.trim() && perk.data.valueUsd == null ? ["value"] : []),
   ];
-  const gaps = unique.map((perk) => ({ slug: perk.slug, title: perk.data.title,
-    missingFields: fieldsMissing(perk), missingEvidence: verificationEvidenceMissing(perk.data),
-    missingHumanReview: !perk.verified_at || perk.verified_by !== "human",
-    stale: !perk.verified_at || now - perk.verified_at.getTime() > 30 * day,
-  }));
-  const eligibleSlugs = new Set(gaps.filter((gap) => !gap.missingFields.length && !gap.missingEvidence.length
-    && !gap.missingHumanReview && !gap.stale).map((gap) => gap.slug));
+  const missingEvidence = verificationEvidenceMissing(perk.data);
+  const age = perk.human_reviewed_at ? now - perk.human_reviewed_at.getTime() : null;
+  const stale = age !== null && !(age >= 0 && age <= 30 * day);
+  const complete = !missingFields.length && !missingEvidence.length;
+  if (complete && age !== null && !stale) return null;
+  return { slug: perk.slug, title: perk.data.title, missingFields, missingEvidence,
+    missingHumanReview: age === null, stale, readyForReview: complete };
+}
+
+export function catalogQuality(perks: Perk[], now = Date.now()) {
+  const unique = [...new Map(perks.filter((perk) => perk.status !== "archived").map((perk) => [perk.slug, perk])).values()];
+  const gaps = unique.map((perk) => catalogGap(perk, now)).filter((gap) => gap !== null);
+  const incomplete = new Set(gaps.map((gap) => gap.slug));
   const coverage = coverageTargets.map(({ key, label, target, matches }) => {
     const matched = unique.filter(matches);
-    const verified = matched.filter((perk) => eligibleSlugs.has(perk.slug)).length;
+    const verified = matched.filter((perk) => !incomplete.has(perk.slug)).length;
     return { key, label, target, total: matched.length, verified, remaining: Math.max(0, target - verified) };
   });
-  const verified = eligibleSlugs.size;
+  const verified = unique.length - gaps.length;
   return {
     target: catalogTarget, total: unique.length, verified, remaining: Math.max(0, catalogTarget - verified),
+    readyForReview: gaps.filter((gap) => gap.readyForReview).length,
     coverage, ready: verified >= catalogTarget && coverage.every((group) => group.remaining === 0),
     // Stored human-review metadata is necessary but cannot prove a review actually happened.
-    gaps: gaps.filter((gap) => gap.missingFields.length || gap.missingEvidence.length || gap.missingHumanReview || gap.stale),
+    gaps,
   };
 }

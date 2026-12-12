@@ -22,6 +22,8 @@ create table if not exists perks (
   stable_count int not null default 0, snapshot_id integer references snapshots(id),
   lease_until timestamptz, lease_token uuid
 );
+-- Automated checks and community signals can replace verified_at/verified_by.
+alter table perks add column if not exists human_reviewed_at timestamptz;
 create index if not exists perks_search_idx on perks using gin (search_text gin_trgm_ops);
 create index if not exists perks_due_idx on perks (next_check_at);
 create index if not exists perks_official_idx on perks (official_key);

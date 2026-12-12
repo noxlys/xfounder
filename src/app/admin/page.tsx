@@ -5,11 +5,12 @@ import { sql } from "@/lib/db";
 import { displayKinds, displayStatuses, sourceTypes, type Perk } from "@/lib/model";
 import type { Candidate, Proposal, Source } from "@/lib/workflow";
 import { Empty, moment } from "@/components/ui";
-import { adminLogin, adminLogout, deleteCollection, disableSource, generateEnglishTranslation, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveEnglishTranslation, saveSource } from "./actions";
+import { adminLogin, adminLogout, confirmEvidence, deleteCollection, disableSource, generateEnglishTranslation, reviewCandidate, reviewProposal, reviewProposalField, saveCollection, saveEnglishTranslation, saveSource } from "./actions";
 import { AdminReviewShortcuts } from "@/components/admin-review-shortcuts";
 import { attachEnglishTranslations, attachEvidenceVerification } from "@/lib/catalog";
 import { currentEnglishTranslation, translationSourceHash } from "@/lib/translations";
 import { catalogQuality } from "@/lib/catalog-quality";
+import { reviewFingerprint } from "@/lib/catalog-review";
 
 export const dynamic = "force-dynamic";
 import { localizedMetadata } from "@/lib/page-metadata";
@@ -18,6 +19,10 @@ const types = { html_watch: "官方页面", rss: "RSS / Atom", ics: "ICS 日历"
 const stageNames: Record<string, string> = { fetch: "抓取", parse: "解析", filter: "筛选", snapshot: "快照", deduplicate: "去重", extract: "字段抽取", normalize: "归一化", review_queue: "审核队列" };
 const outcomeNames: Record<string, string> = { success: "成功", failure: "失败", skipped: "跳过", no_change: "无更新" };
 const messages: Record<string, string> = {
+  "review-stale": "条目或证据已更新，请重新核对。",
+  "review-incomplete": "字段或原文证据不完整，无法确认核验。",
+  "review-pending": "请先在“变更与失效”处理此条目的待审提议。",
+  "review-saved": "已记录本次人工核验。",
   saved: "保存成功。", invalid: "请求无效，请检查字段。", login: "密码有误。", limited: "尝试过于频繁，请稍后再试。",
   stale: "这条记录已更新。请刷新并核对当前版本，旧提议可以忽略。",
   duplicate: "发布地址或官方链接已存在。填入已有条目的 URL 短名后选择合并。",
@@ -71,8 +76,9 @@ function SourceForm({ source }: { source?: Source }) {
   </form></Localized>;
 }
 
-export default async function Admin({ searchParams }: { searchParams: Promise<{ result?: string; tab?: string }> }) {
-  const { result, tab } = await searchParams;
+export default async function Admin({ searchParams }: { searchParams: Promise<{ result?: string; tab?: string; slug?: string }> }) {
+  const { result, tab, slug } = await searchParams;
+  const proposalSlug = typeof slug === "string" && slug.length <= 100 ? slug : null;
   const notice = result ? messages[result] ?? result : null;
   if (!await isAdmin()) return <Localized><div className="wrap content-page narrow"><div className="page-heading"><h1>运营审核台</h1></div>
     <div className="panel">{adminEnabled() ? <form className="stacked-form" action={adminLogin}>
@@ -81,7 +87,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <p>在本地配置中设置 ADMIN_PASSWORD 和 AUTH_SECRET，重启应用后启用审核台。</p>}</div></div></Localized>;
 
   const active = ["proposals", "sources", "collections", "translations", "evidence", "audit", "errors"].includes(tab ?? "") ? tab : "candidates";
-  const [candidates, proposals, sources, audit, collections, pipelineSummary, pipelineTrend, errors, translationPerks] = await Promise.all([
+  const [candidates, proposals, pending, sources, audit, collections, pipelineSummary, pipelineTrend, errors, translationPerks] = await Promise.all([
     sql<(Candidate & { body: string | null })[]>`select c.*, s.body from candidates c left join snapshots s on s.id=c.snapshot_id
       where c.state='pending' order by c.source_id nulls first, c.confidence desc, c.created_at desc limit 30`,
     sql<(Proposal & { title: string; body: string | null; data: Record<string, unknown>; version: number; status: string;
@@ -94,7 +100,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         coalesce((select json_agg(json_build_object('result',c.result,'detail',c.detail,'created_at',c.created_at)
           order by c.created_at desc) from (select * from checks where slug=q.slug order by created_at desc limit 20) c),'[]'::json) as check_reports
         from proposals q join perks p using(slug) left join snapshots s on s.id=q.snapshot_id where q.state='pending'
-        order by (p.status='suspect') desc, p.reports desc, q.created_at desc limit 30`,
+        and ${active === "proposals"} and ${proposalSlug ? sql`q.slug=${proposalSlug}` : sql`true`}
+        order by (p.status='suspect') desc, p.reports desc, q.created_at desc, q.id limit 30`,
+    sql<{ slug: string; base_version: number }[]>`select slug,base_version from proposals where state='pending'`,
     sql<Source[]>`select * from sources order by name`,
     sql<{ id: string; actor: string; action: string; object_type: string; object_id: string;
       summary: Record<string, unknown>; created_at: Date }[]>`select * from audit_log order by created_at desc limit 100`,
@@ -116,25 +124,49 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   ]);
   const translatedPerks = await attachEnglishTranslations(translationPerks);
   const evidencePerks = await attachEvidenceVerification(translationPerks);
-  const evidenceGaps = catalogQuality(evidencePerks).gaps;
+  const quality = catalogQuality(evidencePerks);
+  const evidenceGaps = quality.gaps.sort((a, b) => Number(b.readyForReview) - Number(a.readyForReview));
+  const bySlug = new Map(evidencePerks.map((perk) => [perk.slug, perk]));
+  const pendingSlugs = new Set(pending.filter((item) => bySlug.get(item.slug)?.version === item.base_version).map((item) => item.slug));
   const states = Object.entries(displayStatuses).filter(([key]) => !["ending_soon", "archived"].includes(key));
   return <Localized><div className="wrap content-page">
     <div className="page-heading"><div><h1>运营审核台</h1><p>核对候选条目和巡检结果后发布。</p></div>
       <form action={adminLogout}><button className="button quiet">退出审核台</button></form></div>
     {notice && <div role="status" className="notice">{notice.startsWith("evidence:")
       ? `关键字段缺少可核验的快照证据：${notice.slice("evidence:".length)}。补充对应原文并保存后才能发布。` : notice}</div>}
-      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", proposals.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["translations", "英文翻译", translatedPerks.length], ["evidence", "来源核验", evidenceGaps.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
+      <nav className="tabs" aria-label="审核台导航">{[["candidates", "候选福利", candidates.length], ["proposals", "变更与失效", pending.length], ["sources", "数据源", sources.length], ["collections", "福利合集", collections.length], ["translations", "英文翻译", translatedPerks.length], ["evidence", "来源核验", evidenceGaps.length], ["audit", "审计记录", audit.length], ["errors", "前台错误", errors.length]].map(([key, label, count]) =>
       <Link key={key} aria-current={key === active ? "page" : undefined} href={`/admin?tab=${key}`}>{label} <small>{count}</small></Link>)}</nav>
-    {active === "evidence" && <section className="panel"><h2>官方来源核验清单</h2>
-      <p>300 条验收要求来源、价值、资格、对应快照和 30 天内人工审核记录。分组目标可重叠；自动检查不会替代实际人工判断。</p>
+    {active === "evidence" && <section className="admin-list"><div className="panel"><h2>官方来源核验清单</h2>
+      <p>近 30 天人工核验达标 <strong>{quality.verified} / {quality.target}</strong> · 资料齐全待复核 <strong>{quality.readyForReview}</strong></p>
+      <p>请打开官方资料，逐项核对权益、资格和适用日期。条款有变化时请先处理变更提议。</p></div>
       {!evidenceGaps.length && <Empty>所有条目均满足当前字段、证据和审核时效要求。</Empty>}
-      {evidenceGaps.map((gap) => { const perk = evidencePerks.find((item) => item.slug === gap.slug)!; return <div key={gap.slug}>
+      {evidenceGaps.map((gap) => {
+        const perk = bySlug.get(gap.slug)!;
+        const { data } = perk;
+        return <article className="panel" key={gap.slug}>
         <h3><Link href={`/p/${gap.slug}`}><span translate="no">{gap.title}</span></Link></h3>
-        <p>缺失或过期：<span translate="no">{[
+        <p>缺失或过期：{[
           ...gap.missingFields.map((field) => `字段 ${field}`), ...gap.missingEvidence.map((field) => `证据 ${field}`),
-          ...(gap.missingHumanReview ? ["人工审核记录"] : []), ...(gap.stale ? ["30 天内核验"] : []),
-        ].join("、")}</span></p>
-        <a href={perk.data.officialUrl} target="_blank" rel="noopener noreferrer">查看官方资料</a></div>; })}
+          ...(gap.missingHumanReview ? ["人工审核记录"] : []), ...(gap.stale ? ["30 天内人工核验"] : []),
+        ].map((label, index) => <span key={label}>{index > 0 && " · "}{label}</span>)}</p>
+        <a href={data.officialUrl} target="_blank" rel="noopener noreferrer">查看官方资料</a>
+        {pendingSlugs.has(gap.slug) ? <p><Link href={`/admin?tab=proposals&slug=${encodeURIComponent(gap.slug)}`}>查看待审提议</Link></p>
+          : gap.readyForReview && <details><summary>核对条款与原文</summary>
+          <p translate="no">{data.summary}</p>
+          <dl>
+            <div><dt>权益</dt><dd translate="no">{data.value ?? `USD ${data.valueUsd}`}</dd></div>
+            <div><dt>资格</dt><dd translate="no">{data.eligibility}</dd></div>
+            {(["opensAt", "deadline", "startsAt", "endsAt"] as const).map((key) => data[key] &&
+              <div key={key}><dt>{key}</dt><dd>{data[key]}</dd></div>)}
+          </dl>
+          {data.evidence.map((proof, index) => proof.snapshot && <blockquote key={index} translate="no">
+            <a href={proof.url} target="_blank" rel="noopener noreferrer">{proof.field} · #{proof.snapshot}</a> {proof.quote}
+          </blockquote>)}
+          <form action={confirmEvidence.bind(null, perk.slug, reviewFingerprint(perk))} className="stacked-form">
+            <label className="checkbox"><input type="checkbox" name="confirmed" value="yes" required/>我已核对官方条款，确认以上信息准确。</label>
+            <button className="button primary">确认人工核验</button>
+          </form>
+        </details>}</article>; })}
     </section>}
     {active === "candidates" && <div className="admin-list"><AdminReviewShortcuts />
       {!candidates.length && <Empty>暂时没有待审核的候选。</Empty>}
@@ -156,12 +188,13 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       })}
     </div>}
     {active === "proposals" && <div className="admin-list">
+      {proposalSlug && <Link href="/admin?tab=proposals">查看全部待审提议</Link>}
       {!proposals.length && <Empty>暂时没有待复核的变更。</Empty>}
       {proposals.map((q) => {
         const reviewed = new Map(q.field_reviews.map((review) => [review.field, review.decision]));
         const changes = Object.entries(q.patch).filter(([key]) => key !== "evidence");
         if (q.suggested_status) changes.push(["__status__", q.suggested_status]);
-        return <details className="panel review-card" tabIndex={0} key={q.id}><summary>{q.title}<small>{q.reason} · 变更置信度 {Math.round(q.confidence * 100)}%</small></summary>
+        return <details className="panel review-card" tabIndex={0} key={q.id}><summary>{q.title}<small>{q.reason}{!q.key.startsWith("seed-fields:") && <> · 变更置信度 {Math.round(q.confidence * 100)}%</>}</small></summary>
         <div className="review-grid"><div><h3>当前版本与巡检结果</h3><Link href={`/p/${q.slug}`}>查看条目</Link>
           <p>当前版本 {q.version} · 基于版本 {q.base_version}</p>
           {changes.length > 0 && <dl className="diff">{changes.map(([key, value]) => {
@@ -174,6 +207,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                 <form action={reviewProposalField.bind(null, q.id, field as string, "dismiss")}><button className="button quiet">驳回此字段</button></form>
               </span>}</dd></div>;
           })}</dl>}
+          {q.key.startsWith("seed-fields:") && q.patch.evidence?.map((proof, index) => <blockquote key={index} translate="no">
+            <a href={proof.url} target="_blank" rel="noopener noreferrer">{proof.field} · #{proof.snapshot}</a> {proof.quote}
+          </blockquote>)}
           {q.body && <EvidenceSnapshot body={q.body} evidence={q.patch.evidence ?? []}/>}</div>
           <div><h3>近期用户反馈</h3>{q.signal_reports.length ? <ul>{q.signal_reports.map((signal, index) =>
             <li key={`${signal.created_at}-${index}`}>{signal.kind} · {signal.reason ?? "—"} · 权重 {signal.weight} · {moment(signal.created_at)}</li>)}</ul> : <p>暂无用户反馈。</p>}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { linkSnapshotEvidence, verifiedEvidence } from "../src/lib/evidence-linking";
 import type { Perk, PerkData } from "../src/lib/model";
 import { createHash } from "node:crypto";
@@ -8,8 +9,9 @@ import { randomUUID } from "node:crypto";
 import nextEnv from "@next/env";
 import postgres from "postgres";
 import { restoreSnapshotArchive } from "../src/lib/snapshot-archive";
-import { verificationEvidenceMissing } from "../src/lib/model";
+import { day, verificationEvidenceMissing } from "../src/lib/model";
 import { catalogQuality } from "../src/lib/catalog-quality";
+import { confirmCatalogReview, reviewFingerprint } from "../src/lib/catalog-review";
 
 const data = {
   title: "Fixture", vendor: "Example", kind: "free_tier", summary: "Fixture benefit", value: "10 credits",
@@ -109,8 +111,70 @@ try {
     verified: quality.coverage.find((group) => group.key === "events")!.verified,
     remaining: Math.max(0, 30 - quality.coverage.find((group) => group.key === "events")!.verified),
   });
-  assert.ok(quality.gaps.every((gap) => gap.missingFields || gap.missingEvidence || gap.missingHumanReview || gap.stale));
+  assert.ok(quality.gaps.every((gap) => gap.missingFields.length || gap.missingEvidence.length || gap.missingHumanReview || gap.stale));
+  assert.ok(completed >= 121 && quality.readyForReview + humanReviewed >= 113);
   console.log(`PASS archive restoration: checksums, duplicate import, remapped IDs, ${completed}/${seeds.length} evidence-complete seeds, ${humanReviewed} explicitly human-reviewed seeds, publication guard, PRD coverage targets, and quality gaps`);
+
+  const read = async (slug: string) => (await attachEvidenceVerification(
+    await scoped<Perk[]>`select * from perks where slug=${slug}`))[0]!;
+  const confirm = (item: Perk) => scoped.begin((tx) => confirmCatalogReview(tx, item.slug, reviewFingerprint(item)));
+  const ready = await read("supabase-free");
+  assert.equal(await confirm({ ...ready, version: ready.version - 1 }), "review-stale");
+  assert.equal(await confirm(await read("groqcloud-free")), "review-incomplete");
+  assert.deepEqual((await Promise.all([confirm(ready), confirm(ready)])).sort(), ["review-saved", "review-stale"]);
+  assert.equal((await scoped`select * from audit_log where action='evidence.confirm'`).length, 1);
+  assert.equal((await scoped`select * from perk_versions where slug=${ready.slug}`).length, 1);
+  assert.equal((await scoped`select * from search_outbox where slug=${ready.slug}`).length, 1);
+  const checked = await read(ready.slug);
+  const time = checked.human_reviewed_at!.getTime();
+  for (const source of ["auto", "community"]) {
+    await scoped`update perks set verified_by=${source},verified_at=now() where slug=${ready.slug}`;
+    const refreshed = await read(ready.slug);
+    assert.equal(catalogQuality([refreshed], time + 30 * day).verified, 1);
+    assert.equal(catalogQuality([refreshed], time + 30 * day + 1).verified, 0);
+    assert.equal(catalogQuality([refreshed], time - 1).verified, 0);
+  }
+  const changed = await read("cloudflare-workers-free");
+  await scoped`update snapshots set body='unrelated text' where id=${changed.data.evidence[0]!.snapshot!}`;
+  assert.equal(await confirm(changed), "review-stale");
+  assert.equal(await confirm(await read(changed.slug)), "review-incomplete");
+  console.log("PASS manual review: concurrent confirmation, stale version, changed snapshot, 30-day window, automatic and community checks");
+
+  // Simulate an upgrade with missing seed fields and an existing review in progress.
+  const pending = await read("vercel-hobby");
+  await scoped`insert into proposals(slug,key,reason,base_version) values (${pending.slug},'pending','fixture',${pending.version})`;
+  assert.equal(await confirm(pending), "review-pending");
+  for (const actor of ["seed", "reviewer"]) {
+    await scoped.begin((tx) => publishPerk(tx, { slug: `legacy-${actor}`, data: ready.data,
+      status: "active", actor, reason: "Legacy attribution fixture" }));
+    await scoped`update perks set verified_by='human',verified_at=now() where slug=${`legacy-${actor}`}`;
+  }
+  for (const slug of [pending.slug, "netlify-free"]) {
+    const { data } = await read(slug);
+    await scoped`update perks set data=${scoped.json({ ...data, eligibility: null,
+      evidence: data.evidence.filter((item) => item.field !== "eligibility") })} where slug=${slug}`;
+  }
+  const isolated = new URL(url);
+  isolated.searchParams.set("options", `-c search_path=${schema},public`);
+  const setup = () => execFileSync(process.execPath, ["--import", "tsx", "scripts/setup.ts"], {
+    env: { ...process.env, DATABASE_URL: isolated.toString() },
+  });
+  setup();
+  setup();
+  assert.equal((await read("legacy-seed")).verified_at, null);
+  assert.equal((await read("legacy-seed")).human_reviewed_at, null);
+  assert.ok((await read("legacy-reviewer")).human_reviewed_at);
+  assert.equal((await scoped`select * from audit_log where action='evidence.legacy-seed'
+    and object_id='legacy-seed' and summary->>'previousVerifiedAt' is not null`).length, 1);
+  const upgrades = await scoped`select slug,patch from proposals where key like 'seed-fields:%'`;
+  assert.equal(upgrades.length, 1);
+  assert.equal(upgrades[0].slug, "netlify-free");
+  const unchanged = await read(upgrades[0].slug);
+  assert.equal(unchanged.data.eligibility, null);
+  assert.ok(upgrades[0].patch.eligibility);
+  assert.deepEqual(verificationEvidenceMissing({ ...unchanged.data, ...upgrades[0].patch }), []);
+  assert.equal((await read(ready.slug)).human_reviewed_at?.getTime(), time);
+  console.log(`PASS repeat setup: isolated seed proposals, pending decisions preserved, ${quality.readyForReview} seeds ready for review`);
 } finally {
   await scoped.end();
   await admin.unsafe(`drop schema if exists ${schema} cascade`);

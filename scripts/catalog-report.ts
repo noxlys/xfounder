@@ -54,7 +54,8 @@ try {
     const lines = [
       "# 福利目录覆盖率与过期数据报告", "", `生成时间：${report.generatedAt}`, `目录条目：${report.total}`, "",
       `300 条验收：${acceptance.ready ? "达到数据检查要求（仍需人工确认审核记录）" : "未达到"}`,
-      `字段、证据及有效人工审核记录均完整：${acceptance.verified} / ${acceptance.target}；尚缺 ${acceptance.remaining} 条。`, "",
+      `字段、证据及有效人工审核记录均完整：${acceptance.verified} / ${acceptance.target}；尚缺 ${acceptance.remaining} 条。`,
+      `字段与证据齐全、等待人工复核：${acceptance.readyForReview} 条。`, "",
       "分组可重叠，不得将各组数量相加作为独立福利总数。人工审核记录来自数据库，自动检查不能证明人工实际完成审核。", "",
       "| PRD 分组 | 目标 | 已收录 | 完整且已审核 | 尚缺 |", "| --- | ---: | ---: | ---: | ---: |",
       ...acceptance.coverage.map((group) => `| ${group.label} | ${group.target} | ${group.total} | ${group.verified} | ${group.remaining} |`), "",
@@ -71,7 +72,7 @@ try {
       ...acceptance.gaps.map((gap) => `- ${gap.title} (${gap.slug}): ${[
         gap.missingFields.length ? `字段缺失 ${gap.missingFields.join(", ")}` : "",
         gap.missingEvidence.length ? `快照缺失 ${gap.missingEvidence.join(", ")}` : "",
-        gap.missingHumanReview ? "无人工审核记录" : "", gap.stale ? "核验超过 30 天或无核验时间" : "",
+        gap.missingHumanReview ? "无人工审核记录" : "", gap.stale ? "人工核验时间不在近 30 天内" : "",
       ].filter(Boolean).join("；")}`), "",
     ];
     console.log(lines.join("\n"));

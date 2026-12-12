@@ -66,6 +66,7 @@ export type EnglishTranslation = {
 export type Perk = {
   slug: string; official_key: string; data: PerkData; status: Status; reason: string; version: number;
   created_at: Date; updated_at: Date; verified_at: Date | null; verified_by: string | null;
+  human_reviewed_at: Date | null;
   confirms: number; reports: number; next_check_at: Date | null;
   fail_streak: number; last_failure_at: Date | null; stable_count: number;
   snapshot_id: number | null;

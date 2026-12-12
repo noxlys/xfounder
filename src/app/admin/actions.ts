@@ -14,6 +14,7 @@ import { includesQuote, kinds, normalizeUrl, perkSchema, publicUrl, sourceTypes,
 import type { Candidate, Proposal, Snapshot } from "@/lib/workflow";
 import { englishTranslationSchema, translateEnglish, translationSourceHash } from "@/lib/translations";
 import { storeEnglishTranslation } from "@/lib/translation-store";
+import { confirmCatalogReview } from "@/lib/catalog-review";
 
 function adminResult(code: string): never { redirect(`/admin?result=${encodeURIComponent(code)}`); }
 async function requireAdmin() { if (!await isAdmin()) redirect("/admin"); }
@@ -76,6 +77,18 @@ export async function adminLogout() {
 }
 
 const reviewedStates = ["active", "upcoming", "suspect", "paused", "expired"] as const;
+
+export async function confirmEvidence(slug: string, fingerprint: string, form: FormData) {
+  await requireAdmin();
+  if (!z.string().min(1).max(100).safeParse(slug).success || !z.string().regex(/^[a-f0-9]{64}$/).safeParse(fingerprint).success
+    || text(form, "confirmed") !== "yes") redirect("/admin?tab=evidence&result=invalid");
+  const result = await sql.begin((tx) => confirmCatalogReview(tx, slug, fingerprint));
+  if (result === "review-saved") {
+    revalidatePath("/admin");
+    revalidatePath(`/p/${encodeURIComponent(slug)}`);
+  }
+  redirect(`/admin?tab=evidence&result=${result}`);
+}
 
 export async function reviewCandidate(id: string, form: FormData) {
   await requireAdmin();
@@ -218,8 +231,12 @@ export async function reviewProposalField(id: string, field: string, decision: "
         else {
           const patch = { [field]: proposal.patch[field as keyof PerkData] };
           if (field !== "evidence") {
-            const incoming = (proposal.patch.evidence ?? []).filter((proof) => proof.field === field);
-            patch.evidence = [...perk.data.evidence.filter((proof) => proof.field !== field), ...incoming];
+            const proofFields = new Set([field]);
+            if (proposal.key.startsWith("seed-fields:") && verificationEvidenceMissing(perk.data).includes("official")) {
+              proofFields.add("official");
+            }
+            const incoming = (proposal.patch.evidence ?? []).filter((proof) => proofFields.has(proof.field));
+            patch.evidence = [...perk.data.evidence.filter((proof) => !proofFields.has(proof.field)), ...incoming];
           }
           const parsed = perkSchema.safeParse({ ...perk.data, ...patch });
           if (!parsed.success) throw Error(`字段有误：${parsed.error.issues.map((e) => e.path.join(".") + " " + e.message).slice(0, 3).join(" · ")}`);
